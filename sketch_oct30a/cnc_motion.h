@@ -46,7 +46,7 @@ void setPen(bool down) {
   if (deltaZ != 0) {
     motorZ.step(deltaZ);
     currentStepZ = targetZ;
-    delay(50);
+    delay(65);
   }
   isPenDown = down;
   turnOffCoils();
