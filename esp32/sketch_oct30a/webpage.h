@@ -58,6 +58,8 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
     .btn-green:hover { background: #1e7e34; }
     .btn-red { background: #dc3545; font-weight: bold; }
     .btn-red:hover { background: #bd2130; }
+    .btn-warn { background: #ffc107; color: #212529; font-weight: bold; }
+    .btn-warn:hover { background: #e0a800; }
     .btn-quick { background: #6c757d; font-size: 11px; padding: 5px 8px; }
     .section { border-top: 1px solid #dee2e6; margin-top: 15px; padding-top: 12px; text-align: left; }
     .section-title { font-weight: bold; margin-bottom: 8px; color: #343a40; display: block; text-align: center; }

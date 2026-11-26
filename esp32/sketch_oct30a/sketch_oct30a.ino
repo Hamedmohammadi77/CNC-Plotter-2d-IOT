@@ -11,7 +11,7 @@ WebServer server(80);
 // ================= HTTP HANDLERS =================
 
 void handleStatus() {
-  String json = "{\"x\":" + String(currentStepX) + ",\"y\":" + String(currentStepY) + ",\"pen\":" + (isPenDown ? "true" : "false") + ",\"limX\":" + String(maxRangeX) + ",\"limY\":" + String(maxRangeY) + "}";
+  String json = "{\"x\":" + String(currentStepX) + ",\"y\":" + String(currentStepY) + ",\"z\":" + String(currentStepZ) + ",\"pen\":" + (isPenDown ? "true" : "false") + ",\"penUp\":" + String(penUpPos) + ",\"penDown\":" + String(penDownPos) + ",\"limX\":" + String(maxRangeX) + ",\"limY\":" + String(maxRangeY) + "}";
   server.send(200, "application/json", json);
 }
 
