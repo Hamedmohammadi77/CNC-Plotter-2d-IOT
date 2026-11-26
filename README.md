@@ -1,6 +1,6 @@
-# CNC-Plotter-2d-IOT
+﻿# CNC-Plotter-2d-IOT
 
-> **3-Axis IoT Pen Plotter powered by ESP32-S3 + Android** — combining deterministic dual-core stepper control with mobile-side computer vision, generative vector art engines, and real-time binary WebSocket streaming.
+> **3-Axis IoT Pen Plotter powered by ESP32-S3 + Android** â€” combining deterministic dual-core stepper control with mobile-side computer vision, generative vector art engines, and real-time binary WebSocket streaming.
 
 ![Hardware](https://img.shields.io/badge/MCU-ESP32--S3-E7352C?logo=espressif&logoColor=white)
 ![Firmware](https://img.shields.io/badge/Firmware-C%2B%2B%20%2F%20FreeRTOS-00599C?logo=cplusplus&logoColor=white)
@@ -14,28 +14,28 @@
 The system follows a strict **Brain vs. Muscle** split:
 
 ```
-┌────────────────────────────────────────────────────────────────┐
-│                  ANDROID APP (THE BRAIN)                       │
-│  • Generative Art & CV (TSP, Squiggle, FDoG, FMM, Hedcut, etc.)│
-│  • Path Optimization (RDP, Bi-Arc, Anti-Smudge, Pressure Z)    │
-│  • mDNS Discovery, QR/HMAC-SHA256 Pairing & Live Digital Twin  │
-│  • Credit-Based Sliding-Window Binary WebSocket Streamer       │
-└───────────────────────────────┬────────────────────────────────┘
-                                │ Binary Frames + 20 Hz Telemetry
-                                ▼
-┌────────────────────────────────────────────────────────────────┐
-│                 ESP32-S3 FIRMWARE (THE MUSCLE)                 │
-│  • Core 0: Async WebSocket, ST7735 1.8" SPI HUD, 4x4 ADC Pad   │
-│  • Core 1: Lock-Free 32-Slot Ring Buffer + 3D Bresenham Engine │
-│  • Safety: Soft Limits, 500ms Idle Coil Sleep, Hard E-STOP     │
-└───────────────────────────────┬────────────────────────────────┘
-                                │ 8-Step Half-Stepping
-                                ▼
-┌────────────────────────────────────────────────────────────────┐
-│                3-AXIS HARDWARE (THE EXECUTOR)                  │
-│  • 3x 28BYJ-48 5V Geared Steppers + 3x ULN2003 Drivers         │
-│  • Standard BIC Ballpoint Pen End-Effector                     │
-└────────────────────────────────────────────────────────────────┘
+â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
+â”‚                  ANDROID APP (THE BRAIN)                       â”‚
+â”‚  â€¢ Generative Art & CV (TSP, Squiggle, FDoG, FMM, Hedcut, etc.)â”‚
+â”‚  â€¢ Path Optimization (RDP, Bi-Arc, Anti-Smudge, Pressure Z)    â”‚
+â”‚  â€¢ mDNS Discovery, QR/HMAC-SHA256 Pairing & Live Digital Twin  â”‚
+â”‚  â€¢ Credit-Based Sliding-Window Binary WebSocket Streamer       â”‚
+â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
+                                â”‚ Binary Frames + 20 Hz Telemetry
+                                â–¼
+â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
+â”‚                 ESP32-S3 FIRMWARE (THE MUSCLE)                 â”‚
+â”‚  â€¢ Core 0: Async WebSocket, ST7735 1.8" SPI HUD, 4x4 ADC Pad   â”‚
+â”‚  â€¢ Core 1: Lock-Free 32-Slot Ring Buffer + 3D Bresenham Engine â”‚
+â”‚  â€¢ Safety: Soft Limits, 500ms Idle Coil Sleep, Hard E-STOP     â”‚
+â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
+                                â”‚ 8-Step Half-Stepping
+                                â–¼
+â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
+â”‚                3-AXIS HARDWARE (THE EXECUTOR)                  â”‚
+â”‚  â€¢ 3x 28BYJ-48 5V Geared Steppers + 3x ULN2003 Drivers         â”‚
+â”‚  â€¢ Standard BIC Ballpoint Pen End-Effector                     â”‚
+â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
 ```
 
 ---
@@ -44,26 +44,26 @@ The system follows a strict **Brain vs. Muscle** split:
 
 ```text
 CNC-Plotter-2d-IOT/
-├── docs/                  # Master v2 architecture, protocol, hardware & math specs
-│   ├── 00_SYSTEM_INVARIANTS.md
-│   ├── 01_WIRE_PROTOCOL.proto.md
-│   ├── 02_HARDWARE_LIMITS_MAP.md
-│   ├── 03_ESP32_TASK_CONTRACT.md
-│   ├── 04_ANDROID_CORE_SPEC.md
-│   ├── 05_MATH_ALGORITHMS.md
-│   └── 06_ADVANCED_ENGINES_AND_EXTENSIONS.md
-└── sketch_oct30a/         # v1 Working ESP32 standalone prototype (SoftAP Web Studio)
-    ├── sketch_oct30a.ino
-    ├── cnc_motion.h
-    └── webpage.h
+â”œâ”€â”€ docs/                  # Master v2 architecture, protocol, hardware & math specs
+â”‚   â”œâ”€â”€ 00_SYSTEM_INVARIANTS.md
+â”‚   â”œâ”€â”€ 01_WIRE_PROTOCOL.proto.md
+â”‚   â”œâ”€â”€ 02_HARDWARE_LIMITS_MAP.md
+â”‚   â”œâ”€â”€ 03_ESP32_TASK_CONTRACT.md
+â”‚   â”œâ”€â”€ 04_ANDROID_CORE_SPEC.md
+â”‚   â”œâ”€â”€ 05_MATH_ALGORITHMS.md
+â”‚   â””â”€â”€ 06_ADVANCED_ENGINES_AND_EXTENSIONS.md
+â””â”€â”€ sketch_oct30a/         # v1 Working ESP32 standalone prototype (SoftAP Web Studio)
+    â”œâ”€â”€ sketch_oct30a.ino
+    â”œâ”€â”€ cnc_motion.h
+    â””â”€â”€ webpage.h
 ```
 
-### Current Prototype (`sketch_oct30a/`) — Working v1
+### Current Prototype (`esp32/sketch_oct30a/`) â€” Working v1
 * Standalone ESP32 SoftAP (`ESP32-CNC-Plotter`) hosting a browser-based control studio (`webpage.h`).
 * **3 Built-in Modes:** Native Size-12 Stick Font writer, Image Outline Studio (Zhang-Suen thinning + RDP), and Freehand Drawing Pad.
 * **Calibration Tools:** Manual XY jogging, Z-axis pen UP/DOWN nudging, work envelope limits, and NVS flash persistence.
 
-### Next-Gen Roadmap (v2 — Specified in `docs/`)
+### Next-Gen Roadmap (v2 â€” Specified in `docs/`)
 - [ ] **Firmware v2 (PlatformIO / ESP32-S3):** Dual-core FreeRTOS architecture, 8-step half-stepping, lock-free 32-slot ring buffer, binary WebSocket server, 500 ms thermal coil watchdog, ST7735 HUD + QR pairing, analog keypad, LittleFS gallery, and stepper chiptunes.
 - [ ] **Wire Protocol:** Fixed-point 16-byte packed binary framing with CRC-8 and 20 Hz real-time telemetry.
 - [ ] **Android App (Kotlin / Jetpack Compose):** MVI architecture, mDNS auto-discovery, Digital Twin Canvas, credit-based flow control, lossless Wi-Fi disconnect recovery, and generative art pipeline.
