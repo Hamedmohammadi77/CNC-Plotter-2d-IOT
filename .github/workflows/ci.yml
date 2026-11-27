@@ -1,0 +1,94 @@
+name: Monorepo CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  api-contract:
+    name: API Header & Golden Vectors
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile & verify plotter_protocol.h (C++17)
+        run: |
+          cat << 'EOF' > /tmp/test_api.cpp
+          #include <cassert>
+          #include <cstdint>
+          #include <cstdio>
+          #include <plotter_protocol.h>
+
+          int main() {
+            const uint8_t v1[] = {'1','2','3','4','5','6','7','8','9'};
+            assert(plotter_crc8(v1, sizeof(v1)) == 0xF4);
+
+            uint8_t buf[PLOTTER_MAX_FRAME_SIZE]{};
+            size_t n = plotter_encode_frame(PLOTTER_MAGIC_DOWNSTREAM, PLOTTER_MSG_CONFIG_GET, nullptr, 0, buf, sizeof(buf));
+            assert(n == 5 && buf[4] == 0x3C);
+
+            PlotterSystemPayload estop{PLOTTER_SYS_EMERGENCY_STOP, 0};
+            n = plotter_encode_frame(PLOTTER_MAGIC_DOWNSTREAM, PLOTTER_MSG_SYSTEM, &estop, sizeof(estop), buf, sizeof(buf));
+            assert(n == 7 && buf[6] == 0x84);
+
+            PlotterFrameView view{};
+            assert(plotter_validate_frame(buf, n, PLOTTER_MAGIC_DOWNSTREAM, &view) == PLOTTER_ERR_NONE);
+            PlotterSystemPayload decoded{};
+            assert(plotter_read_payload(&view, &decoded, sizeof(decoded)));
+            assert(decoded.action == PLOTTER_SYS_EMERGENCY_STOP && decoded.param == 0);
+
+            std::puts("API v1.1 contract checks PASSED");
+            return 0;
+          }
+          EOF
+          g++ -std=c++17 -Wall -Wextra -Werror -Iapi/include /tmp/test_api.cpp -o /tmp/test_api
+          /tmp/test_api
+
+  esp32-firmware:
+    name: ESP32-S3 Firmware (${{ matrix.env }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [ esp32-s3-core, esp32-s3-full ]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ runner.os }}-${{ hashFiles('esp32/firmware/platformio.ini') }}
+          restore-keys: pio-${{ runner.os }}-
+      - name: Install PlatformIO
+        run: pip install -U platformio
+      - name: Build ${{ matrix.env }}
+        run: pio run -d esp32/firmware -e ${{ matrix.env }}
+
+  android-app:
+    name: Android Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Android Gradle wrapper
+        id: check
+        run: |
+          if [ -f android/gradlew ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "Android project not scaffolded yet -- skipping Gradle tests."
+          fi
+      - uses: actions/setup-java@v4
+        if: steps.check.outputs.exists == 'true'
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Run Android unit tests
+        if: steps.check.outputs.exists == 'true'
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest
