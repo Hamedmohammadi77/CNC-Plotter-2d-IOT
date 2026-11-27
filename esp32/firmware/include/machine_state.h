@@ -56,6 +56,7 @@ public:
     void initialize();
 
     PlotterConfigPayload copyConfig() const;
+    PlotterConfigPayload sanitizeConfig(const PlotterConfigPayload& rawConfig) const;
     void applyConfig(const PlotterConfigPayload& updatedConfig);
 
     int32_t fixedMmToSteps(PlotterAxis axis, int16_t fixedMm) const;

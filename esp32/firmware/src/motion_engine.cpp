@@ -45,7 +45,7 @@ void MotionEngine::runLoop() {
             handleImmediateTasks();
             handlePendingJog();
         } else if (state == PLOTTER_STATE_STREAMING) {
-            if (!gMachine.motionQueue.isEmpty()) {
+            if (hasInterruptedBlock || !gMachine.motionQueue.isEmpty()) {
                 executeQueuedBlock();
             }
         }
@@ -63,6 +63,7 @@ void MotionEngine::handleControlRequests() {
     }
     if (gMachine.flushQueueRequested.load(std::memory_order_acquire)) {
         gMachine.motionQueue.drainByConsumer();
+        hasInterruptedBlock = false;
         gMachine.flushQueueRequested.store(false, std::memory_order_release);
     }
     if (gMachine.pauseRequested.load(std::memory_order_acquire)) {
@@ -83,6 +84,7 @@ void MotionEngine::handleEmergencyStop() {
     gMachine.systemState.store(PLOTTER_STATE_ESTOP_LATCH, std::memory_order_release);
     gMachine.estopRequested.store(false, std::memory_order_release);
     hasSavedPauseZ = false;
+    hasInterruptedBlock = false;
 }
 
 void MotionEngine::handlePauseTransition() {
@@ -181,9 +183,27 @@ void MotionEngine::handlePendingJog() {
     gStepperDriver.deenergizeAll();
 }
 
+void MotionEngine::finalizeCompletedJob(const PlotterConfigPayload& cfg) {
+    const int32_t liftZ = gMachine.fixedMmToSteps(PLOTTER_AXIS_Z, cfg.z_up_pos);
+    stepSingleAxisToTarget(PLOTTER_AXIS_Z, liftZ, cfg.default_z_delay_us, true);
+    dwellMillisecondsInterruptible(cfg.pen_settle_ms);
+    stepSingleAxisToTarget(PLOTTER_AXIS_X, 0, cfg.default_rapid_delay_us, true);
+    stepSingleAxisToTarget(PLOTTER_AXIS_Y, 0, cfg.default_rapid_delay_us, true);
+    gStepperDriver.deenergizeAll();
+    playChiptuneMelody(static_cast<uint8_t>(ChiptuneMelody::JOB_COMPLETE));
+    gMachine.isOfflineJobActive.store(false, std::memory_order_release);
+    gMachine.isDryRunActive.store(false, std::memory_order_release);
+    if (gMachine.systemState.load(std::memory_order_acquire) == PLOTTER_STATE_STREAMING) {
+        gMachine.systemState.store(PLOTTER_STATE_IDLE, std::memory_order_release);
+    }
+}
+
 void MotionEngine::executeQueuedBlock() {
     MotionBlock block{};
-    if (!gMachine.motionQueue.tryPop(block)) {
+    if (hasInterruptedBlock) {
+        block = interruptedBlock;
+        hasInterruptedBlock = false;
+    } else if (!gMachine.motionQueue.tryPop(block)) {
         return;
     }
 
@@ -192,9 +212,17 @@ void MotionEngine::executeQueuedBlock() {
 
     if (block.cmd == PLOTTER_MOTION_DWELL) {
         dwellMillisecondsInterruptible(block.stepDelayUs);
-        if (!gMachine.estopRequested.load(std::memory_order_acquire) &&
-            !gMachine.pauseRequested.load(std::memory_order_acquire)) {
-            gMachine.lastCompletedSeqId.store(block.seqId, std::memory_order_release);
+        if (gMachine.estopRequested.load(std::memory_order_acquire)) {
+            return;
+        }
+        if (gMachine.pauseRequested.load(std::memory_order_acquire)) {
+            interruptedBlock = block;
+            hasInterruptedBlock = true;
+            return;
+        }
+        gMachine.lastCompletedSeqId.store(block.seqId, std::memory_order_release);
+        if ((block.flags & PLOTTER_MFLAG_END_JOB) != 0U) {
+            finalizeCompletedJob(cfg);
         }
         return;
     }
@@ -256,24 +284,18 @@ void MotionEngine::executeQueuedBlock() {
     }
 
     if (!completed) {
+        if (!gMachine.estopRequested.load(std::memory_order_acquire) &&
+            gMachine.pauseRequested.load(std::memory_order_acquire)) {
+            interruptedBlock = block;
+            hasInterruptedBlock = true;
+        }
         return;
     }
 
     gMachine.lastCompletedSeqId.store(block.seqId, std::memory_order_release);
 
     if ((block.flags & PLOTTER_MFLAG_END_JOB) != 0U) {
-        const int32_t liftZ = gMachine.fixedMmToSteps(PLOTTER_AXIS_Z, cfg.z_up_pos);
-        stepSingleAxisToTarget(PLOTTER_AXIS_Z, liftZ, cfg.default_z_delay_us, true);
-        dwellMillisecondsInterruptible(cfg.pen_settle_ms);
-        stepSingleAxisToTarget(PLOTTER_AXIS_X, 0, cfg.default_rapid_delay_us, true);
-        stepSingleAxisToTarget(PLOTTER_AXIS_Y, 0, cfg.default_rapid_delay_us, true);
-        gStepperDriver.deenergizeAll();
-        playChiptuneMelody(static_cast<uint8_t>(ChiptuneMelody::JOB_COMPLETE));
-        gMachine.isOfflineJobActive.store(false, std::memory_order_release);
-        gMachine.isDryRunActive.store(false, std::memory_order_release);
-        if (gMachine.systemState.load(std::memory_order_acquire) == PLOTTER_STATE_STREAMING) {
-            gMachine.systemState.store(PLOTTER_STATE_IDLE, std::memory_order_release);
-        }
+        finalizeCompletedJob(cfg);
     }
 }
 

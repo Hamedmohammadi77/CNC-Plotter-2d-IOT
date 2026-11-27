@@ -1,3 +1,5 @@
+> **Canonical Contract Notice (SUPERSEDED):** Historical draft only. Use [\pi/PROTOCOL_SPEC.md\](../PROTOCOL_SPEC.md) and [\pi/include/plotter_protocol.h\](../include/plotter_protocol.h) (frozen v1.1).
+
 // ============================================================================
 // 01_WIRE_PROTOCOL.proto
 // Master Wire Protocol & Data Serialization Specification

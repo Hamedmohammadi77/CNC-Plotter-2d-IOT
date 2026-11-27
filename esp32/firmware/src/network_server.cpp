@@ -439,11 +439,12 @@ void NetworkServer::handleConfigSetFrame(AsyncWebSocketClient* client, const Plo
         return;
     }
 
+    const PlotterConfigPayload sanitized = gMachine.sanitizeConfig(payload);
     if ((payload.flags & PLOTTER_CFLAG_APPLY_NOW) != 0U) {
-        gMachine.applyConfig(payload);
+        gMachine.applyConfig(sanitized);
     }
     if ((payload.flags & PLOTTER_CFLAG_PERSIST_NVS) != 0U) {
-        gStorageNvs.saveMachineConfig(gMachine.copyConfig());
+        gStorageNvs.saveMachineConfig(sanitized);
     }
     sendCmdAck(client, 0U, PLOTTER_MSG_CONFIG_SET, PLOTTER_ERR_NONE);
 }
@@ -636,6 +637,10 @@ void NetworkServer::handleApiFileUploadBody(
     size_t total
 ) {
     if (index == 0U) {
+        if (uploadActive && uploadFile) {
+            uploadFile.close();
+            LittleFS.remove(uploadPath);
+        }
         uploadFailed = false;
         uploadActive = false;
         uploadPath = "";

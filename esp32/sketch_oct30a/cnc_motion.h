@@ -5,7 +5,7 @@
 // --- Configuration & Constants ---
 const int STEPS_PER_REV = 2048;
 
-// Stepper instances (IN1, IN3, IN2, IN4) -- matches v2 HARDWARE_PROFILE_V1_BOARD (X:15..18, Y:8..11, Z:4..7)
+// Stepper instances (IN1, IN3, IN2, IN4) -- matches v2 BOARD_PINOUT_V1_PROTOTYPE (X:15..18, Y:8..11, Z:4..7)
 Stepper motorX(STEPS_PER_REV, 15, 17, 16, 18);
 Stepper motorY(STEPS_PER_REV, 8,  10, 9,  11);
 Stepper motorZ(STEPS_PER_REV, 4,  6,  5,  7);

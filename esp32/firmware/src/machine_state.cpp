@@ -65,8 +65,8 @@ PlotterConfigPayload MachineState::copyConfig() const {
     return snapshot;
 }
 
-void MachineState::applyConfig(const PlotterConfigPayload& updatedConfig) {
-    PlotterConfigPayload sanitized = updatedConfig;
+PlotterConfigPayload MachineState::sanitizeConfig(const PlotterConfigPayload& rawConfig) const {
+    PlotterConfigPayload sanitized = rawConfig;
     if (sanitized.steps_per_mm_x_x100 == 0U) sanitized.steps_per_mm_x_x100 = PLOTTER_DEFAULT_STEPS_PER_MM_X100;
     if (sanitized.steps_per_mm_y_x100 == 0U) sanitized.steps_per_mm_y_x100 = PLOTTER_DEFAULT_STEPS_PER_MM_X100;
     if (sanitized.steps_per_mm_z_x100 == 0U) sanitized.steps_per_mm_z_x100 = PLOTTER_DEFAULT_STEPS_PER_MM_X100;
@@ -77,7 +77,11 @@ void MachineState::applyConfig(const PlotterConfigPayload& updatedConfig) {
         sanitized.z_min_pos = PLOTTER_DEFAULT_Z_MIN_POS;
         sanitized.z_max_pos = PLOTTER_DEFAULT_Z_MAX_POS;
     }
+    return sanitized;
+}
 
+void MachineState::applyConfig(const PlotterConfigPayload& updatedConfig) {
+    const PlotterConfigPayload sanitized = sanitizeConfig(updatedConfig);
     taskENTER_CRITICAL(&configMutex);
     config = sanitized;
     taskEXIT_CRITICAL(&configMutex);

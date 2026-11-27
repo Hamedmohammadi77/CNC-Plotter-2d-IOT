@@ -31,8 +31,8 @@ void StepperDriver::initialize() {
         }
         phaseIndex[axis] = 0U;
     }
-    coilStateMask = 0U;
-    lastStepTimestampUs = esp_timer_get_time();
+    coilStateMask.store(0U, std::memory_order_release);
+    lastStepTimestampUs.store(esp_timer_get_time(), std::memory_order_release);
 }
 
 uint8_t StepperDriver::resolvePhysicalAxis(PlotterAxis logicalAxis, uint8_t axisInvertMask) const {
@@ -63,8 +63,11 @@ void StepperDriver::stepLogicalAxis(PlotterAxis logicalAxis, int8_t logicalDirec
     const int8_t physicalDirection = resolvePhysicalDirection(logicalAxis, logicalDirection, axisInvertMask);
     phaseIndex[physicalAxis] = static_cast<uint8_t>((phaseIndex[physicalAxis] + physicalDirection + 8) & 0x07);
     writeRawPhysicalPattern(physicalAxis, HALF_STEP_SEQUENCE[phaseIndex[physicalAxis]]);
-    coilStateMask = static_cast<uint8_t>(coilStateMask | (1U << static_cast<uint8_t>(logicalAxis)));
-    lastStepTimestampUs = esp_timer_get_time();
+    const uint8_t nextMask = static_cast<uint8_t>(
+        coilStateMask.load(std::memory_order_relaxed) | (1U << static_cast<uint8_t>(logicalAxis))
+    );
+    coilStateMask.store(nextMask, std::memory_order_release);
+    lastStepTimestampUs.store(esp_timer_get_time(), std::memory_order_release);
 }
 
 void StepperDriver::writeRawPhysicalPattern(uint8_t physicalAxis, uint8_t phasePattern) {
@@ -81,14 +84,14 @@ void StepperDriver::deenergizeAll() {
     for (uint8_t axis = 0U; axis < 3U; ++axis) {
         writeRawPhysicalPattern(axis, 0x00U);
     }
-    coilStateMask = 0U;
+    coilStateMask.store(0U, std::memory_order_release);
 }
 
 void StepperDriver::enforceThermalWatchdog(uint16_t idleTimeoutMs) {
-    if (coilStateMask == 0U) {
+    if (coilStateMask.load(std::memory_order_acquire) == 0U) {
         return;
     }
-    const int64_t elapsedUs = esp_timer_get_time() - lastStepTimestampUs;
+    const int64_t elapsedUs = esp_timer_get_time() - lastStepTimestampUs.load(std::memory_order_acquire);
     const int64_t limitUs = static_cast<int64_t>(idleTimeoutMs) * 1000LL;
     if (elapsedUs >= limitUs) {
         deenergizeAll();
@@ -96,7 +99,7 @@ void StepperDriver::enforceThermalWatchdog(uint16_t idleTimeoutMs) {
 }
 
 uint8_t StepperDriver::activeCoilMask() const {
-    return coilStateMask;
+    return coilStateMask.load(std::memory_order_acquire);
 }
 
 }

@@ -1,24 +1,25 @@
 # ESP32 Firmware (`esp32/`)
 
-Firmware for the 3-axis CNC pen plotter.
+Firmware and hardware documentation for the 3-axis CNC pen plotter.
 
 ## Directories
 
+- `firmware/` -- **v2 Dual-Core ESP32-S3 PlatformIO Firmware** implementing frozen `api/` v1.1.
 - `sketch_oct30a/` -- **v1 Working Arduino IDE Prototype** (standalone SoftAP + browser Web Studio).
-- `firmware/` -- **v2 Dual-Core ESP32-S3 PlatformIO Firmware** implementing the frozen `api/` v1.1 binary WebSocket protocol.
+- `docs/` -- [`02_HARDWARE_LIMITS_MAP.md`](docs/02_HARDWARE_LIMITS_MAP.md) and [`03_ESP32_TASK_CONTRACT.md`](docs/03_ESP32_TASK_CONTRACT.md).
 
 ## Quick Build & Flash (v2 `firmware/`)
 
 ```powershell
 cd esp32/firmware
-pio run                 # Build default env (esp32-s3-core)
-pio run -e esp32-s3-full# Build full env (TFT + Keypad + HMAC Auth)
-pio run -t upload       # Flash ESP32-S3
-pio device monitor      # Serial logs @ 115200 (prints IP, boot_id, QR)
+pio run                  # Default env: esp32-s3-core (v1 pinout, auth/TFT/keypad OFF)
+pio run -e esp32-s3-full # Full env: docs/02 pinout, auth + TFT + keypad ON
+pio run -t upload
+pio device monitor       # 115200 baud (prints SSID, WS/HTTP URLs, boot_id, QR)
 ```
 
-## Build Flags (`firmware/platformio.ini` & `firmware/include/board_config.h`)
+## Notes
 
-- `BOARD_PINOUT_V1_PROTOTYPE=1` matches `sketch_oct30a` wiring (`X=15..18, Y=8..11, Z=4..7`); `0` switches to `docs/02` pinout (`X=4..7, Y=15..18, Z=8..11`).
-- `PLOTTER_ENABLE_AUTH`, `PLOTTER_ENABLE_TFT_HUD`, `PLOTTER_ENABLE_KEYPAD`, `PLOTTER_ENABLE_CHIPTUNE`.
-- Health check over Wi-Fi / SoftAP (`192.168.4.1`): `http://<esp-ip>:8080/api/info`.
+- Pinout profile macro: `BOARD_PINOUT_V1_PROTOTYPE` (`1` = `X:15..18, Y:8..11, Z:4..7`; `0` = `X:4..7, Y:15..18, Z:8..11`).
+- Runtime axis flip/swap: `axis_invert_mask` via `MSG_CONFIG_SET` (no reflash needed).
+- Health check: `http://<esp-ip>:8080/api/info` (default SoftAP IP: `192.168.4.1`).

@@ -1,3 +1,5 @@
+> **Canonical Contract Notice (v1.1):** Implement the frozen v1.1 binary framing, offline challenge-response auth, \oot_id\ recovery, and Wi-Fi socket binding strictly against [\pi/PROTOCOL_SPEC.md\](../../api/PROTOCOL_SPEC.md) (supersedes the 16-byte draft snippet below).
+
 # 04_ANDROID_CORE_SPEC.md
 # Android Application Architecture, Streaming Engine & UI Specification
 # Target Audience: AI Mobile Engineers (Android / Kotlin / Jetpack Compose / MVI)

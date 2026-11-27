@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <plotter_protocol.h>
 
@@ -19,8 +20,8 @@ private:
     int8_t resolvePhysicalDirection(PlotterAxis logicalAxis, int8_t logicalDirection, uint8_t axisInvertMask) const;
 
     uint8_t phaseIndex[3] = {0U, 0U, 0U};
-    volatile uint8_t coilStateMask = 0U;
-    volatile int64_t lastStepTimestampUs = 0;
+    std::atomic<uint8_t> coilStateMask{0U};
+    std::atomic<int64_t> lastStepTimestampUs{0};
 };
 
 extern StepperDriver gStepperDriver;

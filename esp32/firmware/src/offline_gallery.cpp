@@ -194,7 +194,14 @@ void OfflineGallery::tickFeeder() {
         stopOfflineJob();
         return;
     }
-    if (state != PLOTTER_STATE_STREAMING || !activeFile) {
+    if (state != PLOTTER_STATE_STREAMING) {
+        return;
+    }
+    if (!activeFile) {
+        if (gMachine.motionQueue.isEmpty() && gMachine.activeStepDelayUs.load(std::memory_order_acquire) == 0U) {
+            stopOfflineJob();
+            gMachine.systemState.store(PLOTTER_STATE_IDLE, std::memory_order_release);
+        }
         return;
     }
 
