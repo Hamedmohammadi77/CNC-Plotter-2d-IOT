@@ -56,7 +56,7 @@ CNC-Plotter-2d-IOT/
 
 | Module | Documents |
 | :--- | :--- |
-| **Shared** | [`docs/00_SYSTEM_INVARIANTS.md`](docs/00_SYSTEM_INVARIANTS.md) &bull; [`docs/PARALLEL_DEV_GUIDE.md`](docs/PARALLEL_DEV_GUIDE.md) |
+| **Shared** | [`GIT_WORKFLOW.md`](GIT_WORKFLOW.md) &bull; [`docs/00_SYSTEM_INVARIANTS.md`](docs/00_SYSTEM_INVARIANTS.md) &bull; [`docs/PARALLEL_DEV_GUIDE.md`](docs/PARALLEL_DEV_GUIDE.md) |
 | **API (Frozen)** | [`api/PROTOCOL_SPEC.md`](api/PROTOCOL_SPEC.md) &bull; [`api/include/plotter_protocol.h`](api/include/plotter_protocol.h) &bull; [`api/docs/01_WIRE_PROTOCOL.proto.md`](api/docs/01_WIRE_PROTOCOL.proto.md) |
 | **ESP32** | [`esp32/README.md`](esp32/README.md) &bull; [`esp32/docs/02_HARDWARE_LIMITS_MAP.md`](esp32/docs/02_HARDWARE_LIMITS_MAP.md) &bull; [`esp32/docs/03_ESP32_TASK_CONTRACT.md`](esp32/docs/03_ESP32_TASK_CONTRACT.md) |
 | **Android** | [`android/README.md`](android/README.md) &bull; [`android/docs/04_ANDROID_CORE_SPEC.md`](android/docs/04_ANDROID_CORE_SPEC.md) &bull; [`android/docs/05_MATH_ALGORITHMS.md`](android/docs/05_MATH_ALGORITHMS.md) &bull; [`android/docs/06_ADVANCED_ENGINES_AND_EXTENSIONS.md`](android/docs/06_ADVANCED_ENGINES_AND_EXTENSIONS.md) |
