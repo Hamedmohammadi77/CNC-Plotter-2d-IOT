@@ -63,10 +63,10 @@ void StepperDriver::stepLogicalAxis(PlotterAxis logicalAxis, int8_t logicalDirec
     const int8_t physicalDirection = resolvePhysicalDirection(logicalAxis, logicalDirection, axisInvertMask);
     phaseIndex[physicalAxis] = static_cast<uint8_t>((phaseIndex[physicalAxis] + physicalDirection + 8) & 0x07);
     writeRawPhysicalPattern(physicalAxis, HALF_STEP_SEQUENCE[phaseIndex[physicalAxis]]);
-    const uint8_t nextMask = static_cast<uint8_t>(
-        coilStateMask.load(std::memory_order_relaxed) | (1U << static_cast<uint8_t>(logicalAxis))
+    coilStateMask.fetch_or(
+        static_cast<uint8_t>(1U << static_cast<uint8_t>(logicalAxis)),
+        std::memory_order_release
     );
-    coilStateMask.store(nextMask, std::memory_order_release);
     lastStepTimestampUs.store(esp_timer_get_time(), std::memory_order_release);
 }
 

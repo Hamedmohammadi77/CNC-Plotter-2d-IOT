@@ -20,7 +20,7 @@ void MotionEngine::startTask() {
         "MotionCore1",
         6144U,
         this,
-        5U,
+        12U,
         nullptr,
         CORE_REALTIME_MOTION
     );
@@ -109,9 +109,13 @@ void MotionEngine::handlePauseTransition() {
     savedPauseStepsZ = gMachine.currentStepsZ.load(std::memory_order_relaxed);
     hasSavedPauseZ = true;
     const int32_t liftSteps = gMachine.fixedMmToSteps(PLOTTER_AXIS_Z, cfg.z_up_pos);
-    stepSingleAxisToTarget(PLOTTER_AXIS_Z, liftSteps, cfg.default_z_delay_us, false);
+    if (!stepSingleAxisToTarget(PLOTTER_AXIS_Z, liftSteps, cfg.default_z_delay_us, false)) {
+        return;
+    }
     gStepperDriver.deenergizeAll();
-    gMachine.systemState.store(PLOTTER_STATE_HOLD_PAUSED, std::memory_order_release);
+    if (!gMachine.estopRequested.load(std::memory_order_acquire)) {
+        gMachine.systemState.store(PLOTTER_STATE_HOLD_PAUSED, std::memory_order_release);
+    }
 }
 
 void MotionEngine::handleResumeTransition() {
@@ -121,11 +125,15 @@ void MotionEngine::handleResumeTransition() {
     }
     if (hasSavedPauseZ && !gMachine.isDryRunActive.load(std::memory_order_acquire)) {
         const PlotterConfigPayload cfg = gMachine.copyConfig();
-        stepSingleAxisToTarget(PLOTTER_AXIS_Z, savedPauseStepsZ, cfg.default_z_delay_us, false);
-        dwellMillisecondsInterruptible(cfg.pen_settle_ms);
+        if (!stepSingleAxisToTarget(PLOTTER_AXIS_Z, savedPauseStepsZ, cfg.default_z_delay_us, false) ||
+            !dwellMillisecondsInterruptible(cfg.pen_settle_ms, false)) {
+            return;
+        }
     }
     hasSavedPauseZ = false;
-    gMachine.systemState.store(PLOTTER_STATE_STREAMING, std::memory_order_release);
+    if (!gMachine.estopRequested.load(std::memory_order_acquire)) {
+        gMachine.systemState.store(PLOTTER_STATE_STREAMING, std::memory_order_release);
+    }
 }
 
 void MotionEngine::handleImmediateTasks() {
@@ -149,15 +157,16 @@ void MotionEngine::handleImmediateTasks() {
     } else if (task == ImmediateMotionTask::HOME_XY || task == ImmediateMotionTask::HOME_XYZ) {
         gMachine.systemState.store(PLOTTER_STATE_HOMING, std::memory_order_release);
         const int32_t liftZ = gMachine.fixedMmToSteps(PLOTTER_AXIS_Z, cfg.z_up_pos);
-        stepSingleAxisToTarget(PLOTTER_AXIS_Z, liftZ, cfg.default_z_delay_us, true);
-        dwellMillisecondsInterruptible(cfg.pen_settle_ms);
-        stepSingleAxisToTarget(PLOTTER_AXIS_X, 0, cfg.default_rapid_delay_us, true);
-        stepSingleAxisToTarget(PLOTTER_AXIS_Y, 0, cfg.default_rapid_delay_us, true);
-        if (task == ImmediateMotionTask::HOME_XYZ) {
-            stepSingleAxisToTarget(PLOTTER_AXIS_Z, 0, cfg.default_z_delay_us, true);
+        bool ok = stepSingleAxisToTarget(PLOTTER_AXIS_Z, liftZ, cfg.default_z_delay_us, false) &&
+                  dwellMillisecondsInterruptible(cfg.pen_settle_ms, false) &&
+                  stepSingleAxisToTarget(PLOTTER_AXIS_X, 0, cfg.default_rapid_delay_us, false) &&
+                  stepSingleAxisToTarget(PLOTTER_AXIS_Y, 0, cfg.default_rapid_delay_us, false);
+        if (ok && task == ImmediateMotionTask::HOME_XYZ) {
+            ok = stepSingleAxisToTarget(PLOTTER_AXIS_Z, 0, cfg.default_z_delay_us, false);
         }
         gStepperDriver.deenergizeAll();
-        if (gMachine.systemState.load(std::memory_order_acquire) == PLOTTER_STATE_HOMING) {
+        if (ok && !gMachine.estopRequested.load(std::memory_order_acquire) &&
+            gMachine.systemState.load(std::memory_order_acquire) == PLOTTER_STATE_HOMING) {
             gMachine.systemState.store(PLOTTER_STATE_IDLE, std::memory_order_release);
         }
     } else if (task == ImmediateMotionTask::PLAY_JINGLE) {
@@ -197,15 +206,19 @@ void MotionEngine::handlePendingJog() {
 
 void MotionEngine::finalizeCompletedJob(const PlotterConfigPayload& cfg) {
     const int32_t liftZ = gMachine.fixedMmToSteps(PLOTTER_AXIS_Z, cfg.z_up_pos);
-    stepSingleAxisToTarget(PLOTTER_AXIS_Z, liftZ, cfg.default_z_delay_us, true);
-    dwellMillisecondsInterruptible(cfg.pen_settle_ms);
-    stepSingleAxisToTarget(PLOTTER_AXIS_X, 0, cfg.default_rapid_delay_us, true);
-    stepSingleAxisToTarget(PLOTTER_AXIS_Y, 0, cfg.default_rapid_delay_us, true);
+    const bool ok =
+        stepSingleAxisToTarget(PLOTTER_AXIS_Z, liftZ, cfg.default_z_delay_us, false) &&
+        dwellMillisecondsInterruptible(cfg.pen_settle_ms, false) &&
+        stepSingleAxisToTarget(PLOTTER_AXIS_X, 0, cfg.default_rapid_delay_us, false) &&
+        stepSingleAxisToTarget(PLOTTER_AXIS_Y, 0, cfg.default_rapid_delay_us, false);
     gStepperDriver.deenergizeAll();
-    playChiptuneMelody(static_cast<uint8_t>(ChiptuneMelody::JOB_COMPLETE));
+    if (ok && !gMachine.estopRequested.load(std::memory_order_acquire)) {
+        playChiptuneMelody(static_cast<uint8_t>(ChiptuneMelody::JOB_COMPLETE));
+    }
     gMachine.isOfflineJobActive.store(false, std::memory_order_release);
     gMachine.isDryRunActive.store(false, std::memory_order_release);
-    if (gMachine.systemState.load(std::memory_order_acquire) == PLOTTER_STATE_STREAMING) {
+    if (ok && !gMachine.estopRequested.load(std::memory_order_acquire) &&
+        gMachine.systemState.load(std::memory_order_acquire) == PLOTTER_STATE_STREAMING) {
         gMachine.systemState.store(PLOTTER_STATE_IDLE, std::memory_order_release);
     }
 }
@@ -219,17 +232,21 @@ void MotionEngine::executeQueuedBlock() {
         return;
     }
 
+    struct ExecutionGuard {
+        ExecutionGuard() { gMachine.isExecutingBlock.store(true, std::memory_order_release); }
+        ~ExecutionGuard() { gMachine.isExecutingBlock.store(false, std::memory_order_release); }
+    } executionGuard;
+
     const PlotterConfigPayload cfg = gMachine.copyConfig();
     const bool dryRun = gMachine.isDryRunActive.load(std::memory_order_acquire);
 
     if (block.cmd == PLOTTER_MOTION_DWELL) {
-        dwellMillisecondsInterruptible(block.stepDelayUs);
-        if (gMachine.estopRequested.load(std::memory_order_acquire)) {
-            return;
-        }
-        if (gMachine.pauseRequested.load(std::memory_order_acquire)) {
-            interruptedBlock = block;
-            hasInterruptedBlock = true;
+        if (!dwellMillisecondsInterruptible(block.stepDelayUs, true)) {
+            if (!gMachine.estopRequested.load(std::memory_order_acquire) &&
+                gMachine.pauseRequested.load(std::memory_order_acquire)) {
+                interruptedBlock = block;
+                hasInterruptedBlock = true;
+            }
             return;
         }
         gMachine.lastCompletedSeqId.store(block.seqId, std::memory_order_release);
@@ -279,7 +296,7 @@ void MotionEngine::executeQueuedBlock() {
     if (block.cmd == PLOTTER_MOTION_PEN_UP || block.cmd == PLOTTER_MOTION_PEN_DOWN) {
         completed = stepSingleAxisToTarget(PLOTTER_AXIS_Z, targetZ, delayUs, true);
         if (completed) {
-            dwellMillisecondsInterruptible(cfg.pen_settle_ms);
+            completed = dwellMillisecondsInterruptible(cfg.pen_settle_ms, true);
         }
     } else if ((block.flags & PLOTTER_MFLAG_Z_FIRST) != 0U) {
         completed = stepSingleAxisToTarget(PLOTTER_AXIS_Z, targetZ, cfg.default_z_delay_us, true);
@@ -459,15 +476,18 @@ void MotionEngine::waitStepInterval(uint16_t delayUs, uint32_t& yieldCounter) {
     }
 }
 
-void MotionEngine::dwellMillisecondsInterruptible(uint16_t durationMs) {
+bool MotionEngine::dwellMillisecondsInterruptible(uint16_t durationMs, bool allowPause) {
     const uint32_t chunks = (durationMs + 9U) / 10U;
     for (uint32_t i = 0U; i < chunks; ++i) {
-        if (gMachine.estopRequested.load(std::memory_order_acquire) ||
-            gMachine.pauseRequested.load(std::memory_order_acquire)) {
-            return;
+        if (gMachine.estopRequested.load(std::memory_order_acquire)) {
+            return false;
+        }
+        if (allowPause && gMachine.pauseRequested.load(std::memory_order_acquire)) {
+            return false;
         }
         vTaskDelay(pdMS_TO_TICKS(10));
     }
+    return true;
 }
 
 int32_t MotionEngine::clampStepsWithSoftLimitFlag(PlotterAxis axis, int32_t requestedSteps) {

@@ -2,7 +2,9 @@
 
 #include "storage_nvs.h"
 #include <Arduino.h>
+#include <atomic>
 #include <cstdint>
+#include <freertos/FreeRTOS.h>
 #include <plotter_protocol.h>
 
 namespace plotter {
@@ -25,9 +27,10 @@ private:
     void startMdnsAdvertisement();
     String buildDefaultSoftApSsid() const;
 
+    mutable portMUX_TYPE stateMutex = portMUX_INITIALIZER_UNLOCKED;
     StoredWifiSettings currentSettings{};
     String softApSsid;
-    bool softApRunning = false;
+    std::atomic<bool> softApRunning{false};
     bool mdnsRunning = false;
 
     bool reconnectPending = false;

@@ -3,7 +3,10 @@
 
 #include <Arduino.h>
 #include <FS.h>
+#include <atomic>
 #include <cstdint>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 
 namespace plotter {
 
@@ -27,11 +30,13 @@ public:
 private:
     bool readHeaderFromFile(File& file, PlotterFileHeader& outHeader) const;
     String extractBaseName(const char* path) const;
+    void stopOfflineJobLocked();
 
     bool mounted = false;
+    SemaphoreHandle_t fileMutex = nullptr;
     File activeFile;
-    uint32_t totalPackets = 0U;
-    uint32_t queuedPackets = 0U;
+    std::atomic<uint32_t> totalPackets{0U};
+    std::atomic<uint32_t> queuedPackets{0U};
 };
 
 extern OfflineGallery gOfflineGallery;

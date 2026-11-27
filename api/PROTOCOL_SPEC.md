@@ -290,6 +290,8 @@ Every WebSocket message and `.plt` record uses one uniform, self-delimiting enve
      2. Send `MSG_SYSTEM(FLUSH_QUEUE)` -> wait for `MSG_CMD_ACK`.
      3. Send `MSG_SYSTEM(RESUME)` -> wait for `MSG_CMD_ACK`.
      4. Restart streaming from `seq_id = last_ack_seq + 1` (ESP32 finishes any partially-completed interrupted segment cleanly because coordinates are absolute).
+4. **Aborting a Paused Job (`STATE_HOLD_PAUSED` -> `STATE_IDLE`):**
+   * Send `MSG_SYSTEM(EMERGENCY_STOP)` followed by `MSG_SYSTEM(CLEAR_ERROR)` (the pen is already lifted in `STATE_HOLD_PAUSED`, and `EMERGENCY_STOP` flushes the queue and clears saved pause height).
 
 ---
 
@@ -298,10 +300,12 @@ Every WebSocket message and `.plt` record uses one uniform, self-delimiting enve
 | Method & Path | Response / Behavior |
 | :--- | :--- |
 | `GET /api/info` | `200 OK` JSON: `{ "name", "fw_version", "protocol_version", "boot_id", "auth_required", "wifi_mode", "ip", "free_heap", "fs_free_bytes" }` |
-| `GET /api/files` | `200 OK` JSON array of `.plt` files on LittleFS (`name`, `size`, `packets`, `bounds_x`, `bounds_y`) |
-| `POST /api/files?name=<file>.plt` | Raw binary upload (`PlotterFileHeader` + frames). Protected by header `X-Plotter-Auth` if `AUTH_REQUIRED=1`. |
-| `DELETE /api/files?name=<file>.plt` | Delete `.plt` file (`STATE_IDLE` only). |
-| `POST /api/files/run?name=<file>.plt` | Start offline LittleFS playback (`STATE_IDLE` only). |
+| `GET /api/files` | `200 OK` JSON array of `.plt` files on LittleFS (`name`, `size`, `packets`, `bounds_x`, `bounds_y`). Protected by `X-Plotter-Auth` if `AUTH_REQUIRED=1`. |
+| `POST /api/files?name=<file>.plt` | Raw binary upload (`PlotterFileHeader` + frames). Protected by `X-Plotter-Auth` if `AUTH_REQUIRED=1`. |
+| `DELETE /api/files?name=<file>.plt` | Delete `.plt` file (`STATE_IDLE` only). Protected by `X-Plotter-Auth` if `AUTH_REQUIRED=1`. |
+| `POST /api/files/run?name=<file>.plt` | Start offline LittleFS playback (`STATE_IDLE` only). Protected by `X-Plotter-Auth` if `AUTH_REQUIRED=1`. |
+
+> **HTTP Auth Header (`X-Plotter-Auth`):** When `auth_required == true`, send `X-Plotter-Auth: <32_HEX_CHAR_128BIT_SECRET>` (the 32-hex-char pairing QR secret, compared in constant time). `GET /api/info` stays public for LAN/SoftAP discovery.
 
 ### `.plt` Offline File Header (`PlotterFileHeader`, 16 Bytes)
 | Offset | Type | Field | Notes |
@@ -338,3 +342,8 @@ PLT1|192.168.4.1|8080|A8F4B92C11E03D7A9C44B20F6E81A5C3
 * **Vector 3 (`MSG_SYSTEM: EMERGENCY_STOP`, 7 B):**
   * Data: `55 AA 04 02 05 00` -> CRC: **`0x84`**
   * Wire: `55 AA 04 02 05 00 84`
+* **Vector 4 (`MSG_AUTH_HANDSHAKE` HMAC-SHA256):**
+  * Secret (16 B raw): `00112233445566778899AABBCCDDEEFF`
+  * `server_challenge` = `0x0102030405060708` (LE: `08 07 06 05 04 03 02 01`), `client_nonce` = `0x11223344` (LE: `44 33 22 11`)
+  * Message (12 B): `08 07 06 05 04 03 02 01 44 33 22 11`
+  * Expected `hmac_sha256` (32 B): **`DE3B885893D079634E207477F04529CCD798275FEFB327D7D21BF219CE56A88D`**

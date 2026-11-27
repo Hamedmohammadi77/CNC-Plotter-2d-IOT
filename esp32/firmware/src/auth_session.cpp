@@ -13,6 +13,8 @@ AuthSession gAuthSession;
 
 void AuthSession::initialize() {
     fillHardwareRandom(ephemeralSecret, sizeof(ephemeralSecret));
+    lastUsedNonce = 0U;
+    hasUsedNonce = false;
     resetClientSession();
 }
 
@@ -35,15 +37,34 @@ bool AuthSession::isClientAuthorized() {
     if (!isAuthRequired()) {
         return true;
     }
-    if (!sessionAuthenticated) {
+    if (!sessionAuthenticated.load(std::memory_order_acquire)) {
         return false;
     }
-    if (esp_timer_get_time() >= sessionExpiresAtUs) {
-        sessionAuthenticated = false;
+    if (esp_timer_get_time() >= sessionExpiresAtUs.load(std::memory_order_acquire)) {
+        sessionAuthenticated.store(false, std::memory_order_release);
         gMachine.isAuthenticated.store(false, std::memory_order_release);
         return false;
     }
     return true;
+}
+
+void AuthSession::refreshSessionLease() {
+    if (isAuthRequired() && sessionAuthenticated.load(std::memory_order_acquire)) {
+        const int64_t nextExpiry =
+            esp_timer_get_time() + static_cast<int64_t>(SESSION_TTL_SECONDS) * 1000000LL;
+        sessionExpiresAtUs.store(nextExpiry, std::memory_order_release);
+    }
+}
+
+bool AuthSession::hasChallengeTimedOut(uint32_t timeoutMs) const {
+    if (!isAuthRequired() || sessionAuthenticated.load(std::memory_order_acquire)) {
+        return false;
+    }
+    if (!challengeIssued.load(std::memory_order_acquire)) {
+        return true;
+    }
+    const int64_t elapsedUs = esp_timer_get_time() - challengeIssuedAtUs.load(std::memory_order_acquire);
+    return elapsedUs >= (static_cast<int64_t>(timeoutMs) * 1000LL);
 }
 
 bool AuthSession::verifySecretHex(const char* candidateHex) const {
@@ -63,19 +84,20 @@ bool AuthSession::verifySecretHex(const char* candidateHex) const {
 
 void AuthSession::resetClientSession() {
     activeChallenge = 0ULL;
-    lastUsedNonce = 0U;
-    hasUsedNonce = false;
-    challengeIssued = false;
+    challengeIssued.store(false, std::memory_order_release);
     failedAttempts = 0U;
-    sessionAuthenticated = !isAuthRequired();
-    sessionExpiresAtUs = 0;
-    gMachine.isAuthenticated.store(sessionAuthenticated, std::memory_order_release);
+    challengeIssuedAtUs.store(0, std::memory_order_release);
+    const bool openAuth = !isAuthRequired();
+    sessionAuthenticated.store(openAuth, std::memory_order_release);
+    sessionExpiresAtUs.store(0, std::memory_order_release);
+    gMachine.isAuthenticated.store(openAuth, std::memory_order_release);
 }
 
 PlotterAuthChallengePayload AuthSession::beginClientChallenge() {
     resetClientSession();
     fillHardwareRandom(reinterpret_cast<uint8_t*>(&activeChallenge), sizeof(activeChallenge));
-    challengeIssued = true;
+    challengeIssuedAtUs.store(esp_timer_get_time(), std::memory_order_release);
+    challengeIssued.store(true, std::memory_order_release);
 
     PlotterAuthChallengePayload payload{};
     payload.server_challenge = activeChallenge;

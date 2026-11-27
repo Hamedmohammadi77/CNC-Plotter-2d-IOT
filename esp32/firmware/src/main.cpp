@@ -38,6 +38,17 @@ void logBootBanner() {
     Serial.printf("QR:   %s\n", qrPayload);
 }
 
+void serviceCore0Task(void* parameter) {
+    (void)parameter;
+    for (;;) {
+        plotter::gWifiManager.tick();
+        plotter::gOfflineGallery.tickFeeder();
+        plotter::gNetworkServer.tick();
+        plotter::gDisplayKeypad.tick();
+        vTaskDelay(pdMS_TO_TICKS(5));
+    }
+}
+
 }
 
 void setup() {
@@ -66,13 +77,19 @@ void setup() {
         static_cast<uint8_t>(plotter::ChiptuneMelody::STARTUP_CHIME)
     );
 
+    xTaskCreatePinnedToCore(
+        serviceCore0Task,
+        "ServiceCore0",
+        8192U,
+        nullptr,
+        2U,
+        nullptr,
+        plotter::CORE_NETWORK_AND_UI
+    );
+
     logBootBanner();
 }
 
 void loop() {
-    plotter::gWifiManager.tick();
-    plotter::gOfflineGallery.tickFeeder();
-    plotter::gNetworkServer.tick();
-    plotter::gDisplayKeypad.tick();
-    vTaskDelay(pdMS_TO_TICKS(5));
+    vTaskDelete(nullptr);
 }

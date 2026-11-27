@@ -20,6 +20,9 @@ bool isAllowedFilenameChar(char ch) {
 OfflineGallery gOfflineGallery;
 
 bool OfflineGallery::initialize() {
+    if (fileMutex == nullptr) {
+        fileMutex = xSemaphoreCreateMutex();
+    }
     mounted = LittleFS.begin(true);
     if (mounted && !LittleFS.exists(GALLERY_DIR)) {
         LittleFS.mkdir(GALLERY_DIR);
@@ -123,22 +126,32 @@ String OfflineGallery::buildFileListJson() const {
 }
 
 bool OfflineGallery::deleteFile(const char* rawName) const {
-    if (!mounted || gMachine.systemState.load(std::memory_order_acquire) != PLOTTER_STATE_IDLE) {
+    if (!mounted || fileMutex == nullptr ||
+        gMachine.systemState.load(std::memory_order_acquire) != PLOTTER_STATE_IDLE) {
         return false;
     }
     String fullPath;
     if (!resolveSafeFilePath(rawName, fullPath)) {
         return false;
     }
-    return LittleFS.remove(fullPath);
+    if (xSemaphoreTake(fileMutex, pdMS_TO_TICKS(50)) != pdTRUE) {
+        return false;
+    }
+    const bool removed = LittleFS.remove(fullPath);
+    xSemaphoreGive(fileMutex);
+    return removed;
 }
 
 bool OfflineGallery::startOfflineJob(const char* rawName) {
-    if (!mounted || gMachine.systemState.load(std::memory_order_acquire) != PLOTTER_STATE_IDLE) {
+    if (!mounted || fileMutex == nullptr ||
+        gMachine.systemState.load(std::memory_order_acquire) != PLOTTER_STATE_IDLE) {
         return false;
     }
     String fullPath;
     if (!resolveSafeFilePath(rawName, fullPath)) {
+        return false;
+    }
+    if (xSemaphoreTake(fileMutex, pdMS_TO_TICKS(50)) != pdTRUE) {
         return false;
     }
 
@@ -146,6 +159,7 @@ bool OfflineGallery::startOfflineJob(const char* rawName) {
     PlotterFileHeader header{};
     if (!readHeaderFromFile(file, header)) {
         file.close();
+        xSemaphoreGive(fileMutex);
         return false;
     }
 
@@ -153,35 +167,62 @@ bool OfflineGallery::startOfflineJob(const char* rawName) {
     if (header.bounds_x > cfg.max_travel_x || header.bounds_y > cfg.max_travel_y) {
         file.close();
         gMachine.activeError.store(PLOTTER_ERR_SOFT_LIMIT_EXCEEDED, std::memory_order_release);
+        xSemaphoreGive(fileMutex);
         return false;
     }
 
     if (!gMachine.requestQueueFlushAndWait(50U)) {
         file.close();
+        xSemaphoreGive(fileMutex);
         return false;
     }
 
+    if (activeFile) {
+        activeFile.close();
+    }
     activeFile = file;
-    totalPackets = header.packet_count;
-    queuedPackets = 0U;
+    totalPackets.store(header.packet_count, std::memory_order_release);
+    queuedPackets.store(0U, std::memory_order_release);
     gMachine.lastCompletedSeqId.store(0U, std::memory_order_release);
     gMachine.activeError.store(PLOTTER_ERR_NONE, std::memory_order_release);
     gMachine.isDryRunActive.store(false, std::memory_order_release);
     gMachine.isOfflineJobActive.store(true, std::memory_order_release);
     gMachine.systemState.store(PLOTTER_STATE_STREAMING, std::memory_order_release);
+    xSemaphoreGive(fileMutex);
     return true;
 }
 
-void OfflineGallery::stopOfflineJob() {
+void OfflineGallery::stopOfflineJobLocked() {
     if (activeFile) {
         activeFile.close();
     }
-    totalPackets = 0U;
-    queuedPackets = 0U;
+    totalPackets.store(0U, std::memory_order_release);
+    queuedPackets.store(0U, std::memory_order_release);
     gMachine.isOfflineJobActive.store(false, std::memory_order_release);
 }
 
+void OfflineGallery::stopOfflineJob() {
+    if (fileMutex == nullptr) {
+        stopOfflineJobLocked();
+        return;
+    }
+    if (xSemaphoreTake(fileMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+        stopOfflineJobLocked();
+        xSemaphoreGive(fileMutex);
+    } else {
+        gMachine.isOfflineJobActive.store(false, std::memory_order_release);
+    }
+}
+
 void OfflineGallery::tickFeeder() {
+    if (fileMutex == nullptr || xSemaphoreTake(fileMutex, pdMS_TO_TICKS(10)) != pdTRUE) {
+        return;
+    }
+    struct MutexGuard {
+        SemaphoreHandle_t handle;
+        ~MutexGuard() { xSemaphoreGive(handle); }
+    } lock{fileMutex};
+
     if (!gMachine.isOfflineJobActive.load(std::memory_order_acquire)) {
         if (activeFile) {
             activeFile.close();
@@ -191,15 +232,17 @@ void OfflineGallery::tickFeeder() {
 
     const uint8_t state = gMachine.systemState.load(std::memory_order_acquire);
     if (state == PLOTTER_STATE_ESTOP_LATCH || state == PLOTTER_STATE_IDLE) {
-        stopOfflineJob();
+        stopOfflineJobLocked();
         return;
     }
     if (state != PLOTTER_STATE_STREAMING) {
         return;
     }
     if (!activeFile) {
-        if (gMachine.motionQueue.isEmpty() && gMachine.activeStepDelayUs.load(std::memory_order_acquire) == 0U) {
-            stopOfflineJob();
+        if (gMachine.motionQueue.isEmpty() &&
+            !gMachine.isExecutingBlock.load(std::memory_order_acquire) &&
+            gMachine.activeStepDelayUs.load(std::memory_order_acquire) == 0U) {
+            stopOfflineJobLocked();
             gMachine.systemState.store(PLOTTER_STATE_IDLE, std::memory_order_release);
         }
         return;
@@ -208,21 +251,25 @@ void OfflineGallery::tickFeeder() {
     while (gMachine.motionQueue.freeSlotCount() > 4U && activeFile.available() >= PLOTTER_FRAME_OVERHEAD) {
         uint8_t frameBuf[PLOTTER_MAX_FRAME_SIZE]{};
         if (activeFile.read(frameBuf, PLOTTER_FRAME_HEADER_SIZE) != PLOTTER_FRAME_HEADER_SIZE) {
-            stopOfflineJob();
+            gMachine.activeError.store(PLOTTER_ERR_INVALID_FRAME, std::memory_order_release);
+            stopOfflineJobLocked();
+            gMachine.pauseRequested.store(true, std::memory_order_release);
             return;
         }
 
         const uint8_t payloadLen = frameBuf[3];
         if (payloadLen > PLOTTER_MAX_PAYLOAD_SIZE) {
             gMachine.activeError.store(PLOTTER_ERR_INVALID_FRAME, std::memory_order_release);
-            stopOfflineJob();
+            stopOfflineJobLocked();
+            gMachine.pauseRequested.store(true, std::memory_order_release);
             return;
         }
 
         const size_t remainingBytes = static_cast<size_t>(payloadLen) + PLOTTER_FRAME_CRC_SIZE;
         if (activeFile.read(frameBuf + PLOTTER_FRAME_HEADER_SIZE, remainingBytes) != remainingBytes) {
             gMachine.activeError.store(PLOTTER_ERR_INVALID_FRAME, std::memory_order_release);
-            stopOfflineJob();
+            stopOfflineJobLocked();
+            gMachine.pauseRequested.store(true, std::memory_order_release);
             return;
         }
 
@@ -235,7 +282,8 @@ void OfflineGallery::tickFeeder() {
         );
         if (validation != PLOTTER_ERR_NONE) {
             gMachine.activeError.store(validation, std::memory_order_release);
-            stopOfflineJob();
+            stopOfflineJobLocked();
+            gMachine.pauseRequested.store(true, std::memory_order_release);
             return;
         }
 
@@ -251,7 +299,7 @@ void OfflineGallery::tickFeeder() {
                 block.targetZ = motion.target_z;
                 block.stepDelayUs = motion.step_delay_us;
                 if (gMachine.motionQueue.tryPush(block)) {
-                    ++queuedPackets;
+                    queuedPackets.fetch_add(1U, std::memory_order_release);
                 }
             }
         }
@@ -263,11 +311,11 @@ void OfflineGallery::tickFeeder() {
 }
 
 uint32_t OfflineGallery::activeJobTotalPackets() const {
-    return totalPackets;
+    return totalPackets.load(std::memory_order_acquire);
 }
 
 uint32_t OfflineGallery::activeJobQueuedPackets() const {
-    return queuedPackets;
+    return queuedPackets.load(std::memory_order_acquire);
 }
 
 }

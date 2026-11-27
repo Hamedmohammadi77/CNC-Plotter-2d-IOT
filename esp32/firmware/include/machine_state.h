@@ -87,6 +87,7 @@ public:
     std::atomic<bool> isAuthenticated{PLOTTER_ENABLE_AUTH == 0};
     std::atomic<bool> isOfflineJobActive{false};
     std::atomic<bool> isDryRunActive{false};
+    std::atomic<bool> isExecutingBlock{false};
 
     std::atomic<bool> pauseRequested{false};
     std::atomic<bool> resumeRequested{false};

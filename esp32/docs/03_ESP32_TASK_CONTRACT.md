@@ -1,3 +1,5 @@
+> **Canonical Contract Notice (v1.1):** Wire framing, 21-byte telemetry, and dual-core v2 firmware contracts are locked in [`api/PROTOCOL_SPEC.md`](../../api/PROTOCOL_SPEC.md) and implemented under `esp32/firmware/`.
+
 # 03_ESP32_TASK_CONTRACT.md
 # ESP32-S3 Firmware Architecture, Task Contract & Motion Engine
 # Target Audience: AI Firmware Engineers (ESP32-S3 / C++ / FreeRTOS / PlatformIO)

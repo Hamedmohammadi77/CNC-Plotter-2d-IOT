@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <plotter_protocol.h>
@@ -19,6 +20,8 @@ public:
 
     bool isAuthRequired() const;
     bool isClientAuthorized();
+    void refreshSessionLease();
+    bool hasChallengeTimedOut(uint32_t timeoutMs) const;
     bool verifySecretHex(const char* candidateHex) const;
 
     void formatSecretHex(char outHex[33]) const;
@@ -33,10 +36,11 @@ private:
     uint64_t activeChallenge = 0ULL;
     uint32_t lastUsedNonce = 0U;
     bool hasUsedNonce = false;
-    bool challengeIssued = false;
-    bool sessionAuthenticated = false;
+    std::atomic<bool> challengeIssued{false};
+    std::atomic<bool> sessionAuthenticated{false};
     uint8_t failedAttempts = 0U;
-    int64_t sessionExpiresAtUs = 0;
+    std::atomic<int64_t> challengeIssuedAtUs{0};
+    std::atomic<int64_t> sessionExpiresAtUs{0};
 };
 
 extern AuthSession gAuthSession;

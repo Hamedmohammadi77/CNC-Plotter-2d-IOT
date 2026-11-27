@@ -43,23 +43,34 @@ uint16_t NetworkServer::buildFeatureFlags() const {
 
 void NetworkServer::tick() {
     webSocket.cleanupClients();
-    if (activeClientId == 0U) {
+    const uint32_t clientId = activeClientId.load(std::memory_order_acquire);
+    if (clientId == 0U) {
         return;
     }
 
     const uint32_t nowMs = millis();
+    AsyncWebSocketClient* client = webSocket.client(clientId);
+
+    if (gAuthSession.isAuthRequired() && !gAuthSession.isClientAuthorized()) {
+        if (gAuthSession.hasChallengeTimedOut(AUTH_HANDSHAKE_TIMEOUT_MS) &&
+            client != nullptr && client->status() == WS_CONNECTED) {
+            client->close();
+        }
+        return;
+    }
+
     const uint8_t state = gMachine.systemState.load(std::memory_order_acquire);
     const bool offlineActive = gMachine.isOfflineJobActive.load(std::memory_order_acquire);
+    const uint32_t lastSeenMs = lastActivityMs.load(std::memory_order_acquire);
 
     if (state == PLOTTER_STATE_STREAMING && !offlineActive &&
-        (nowMs - lastActivityMs) > PLOTTER_COMM_TIMEOUT_MS) {
+        (nowMs - lastSeenMs) > PLOTTER_COMM_TIMEOUT_MS) {
         gMachine.activeError.store(PLOTTER_ERR_COMM_TIMEOUT, std::memory_order_release);
         gMachine.pauseRequested.store(true, std::memory_order_release);
     }
 
     const bool stateChanged = (state != lastSentState);
     if (stateChanged || (nowMs - lastTelemetryMs) >= TELEMETRY_PERIOD_MS) {
-        AsyncWebSocketClient* client = webSocket.client(activeClientId);
         if (client != nullptr && client->status() == WS_CONNECTED && client->canSend()) {
             sendTelemetry(client);
             lastTelemetryMs = nowMs;
@@ -85,20 +96,23 @@ void NetworkServer::handleWebSocketEvent(
         onClientDisconnect(client);
         return;
     }
-    if (type != WS_EVT_DATA || client->id() != activeClientId) {
+    if (type != WS_EVT_DATA || client->id() != activeClientId.load(std::memory_order_acquire)) {
         return;
     }
 
-    lastActivityMs = millis();
+    if (!gAuthSession.isAuthRequired() || gAuthSession.isClientAuthorized()) {
+        lastActivityMs.store(millis(), std::memory_order_release);
+        gAuthSession.refreshSessionLease();
+    }
     const auto* info = reinterpret_cast<const AwsFrameInfo*>(arg);
     if (info->opcode != WS_BINARY && info->opcode != WS_CONTINUATION) {
         return;
     }
 
-    if (info->index == 0U) {
+    if (info->index == 0U && info->opcode == WS_BINARY) {
         rxLength = 0U;
         rxOverflowed = false;
-        rxInProgress = (info->opcode == WS_BINARY);
+        rxInProgress = true;
     }
     if (!rxInProgress) {
         return;
@@ -125,12 +139,16 @@ void NetworkServer::handleWebSocketEvent(
 }
 
 void NetworkServer::onClientConnect(AsyncWebSocketClient* client) {
-    if (activeClientId != 0U && activeClientId != client->id()) {
-        AsyncWebSocketClient* existing = webSocket.client(activeClientId);
+    const uint32_t currentId = activeClientId.load(std::memory_order_acquire);
+    if (currentId != 0U && currentId != client->id()) {
+        AsyncWebSocketClient* existing = webSocket.client(currentId);
+        const bool existingUnauth =
+            gAuthSession.isAuthRequired() && !gAuthSession.isClientAuthorized();
         const bool existingStale =
             (existing == nullptr) ||
             (existing->status() != WS_CONNECTED) ||
-            ((millis() - lastActivityMs) > (PLOTTER_COMM_TIMEOUT_MS * 2U));
+            existingUnauth ||
+            ((millis() - lastActivityMs.load(std::memory_order_acquire)) > PLOTTER_COMM_TIMEOUT_MS);
 
         if (!existingStale) {
             sendCmdAck(client, 0U, 0U, PLOTTER_ERR_CLIENT_BUSY);
@@ -142,8 +160,8 @@ void NetworkServer::onClientConnect(AsyncWebSocketClient* client) {
         }
     }
 
-    activeClientId = client->id();
-    lastActivityMs = millis();
+    activeClientId.store(client->id(), std::memory_order_release);
+    lastActivityMs.store(millis(), std::memory_order_release);
     rxLength = 0U;
     rxInProgress = false;
     rxOverflowed = false;
@@ -159,10 +177,10 @@ void NetworkServer::onClientConnect(AsyncWebSocketClient* client) {
 }
 
 void NetworkServer::onClientDisconnect(AsyncWebSocketClient* client) {
-    if (client->id() != activeClientId) {
+    if (client->id() != activeClientId.load(std::memory_order_acquire)) {
         return;
     }
-    activeClientId = 0U;
+    activeClientId.store(0U, std::memory_order_release);
     rxInProgress = false;
     gAuthSession.resetClientSession();
 
@@ -464,6 +482,7 @@ void NetworkServer::handleAuthHandshakeFrame(AsyncWebSocketClient* client, const
     const PlotterAuthResultPayload result = gAuthSession.verifyHandshake(handshake);
     sendFrame(client, PLOTTER_MSG_AUTH_RESULT, &result, sizeof(result));
     if (result.status == PLOTTER_AUTH_OK) {
+        lastActivityMs.store(millis(), std::memory_order_release);
         sendConfigReport(client);
         sendTelemetry(client);
     } else if (result.status == PLOTTER_AUTH_EXPIRED) {
@@ -585,6 +604,10 @@ void NetworkServer::handleApiInfo(AsyncWebServerRequest* request) {
 }
 
 void NetworkServer::handleApiFilesList(AsyncWebServerRequest* request) {
+    if (!isHttpAuthorized(request)) {
+        request->send(401, "application/json", "{\"error\":\"unauthorized\"}");
+        return;
+    }
     request->send(200, "application/json", gOfflineGallery.buildFileListJson());
 }
 
@@ -629,20 +652,44 @@ void NetworkServer::handleApiFileUploadBody(
     size_t index,
     size_t total
 ) {
+    const uint32_t nowMs = millis();
+
     if (index == 0U) {
-        if (uploadActive && uploadFile) {
-            uploadFile.close();
-            LittleFS.remove(uploadPath);
+        if (uploadActive && uploadOwner != request) {
+            if ((nowMs - uploadLastChunkMs) <= UPLOAD_STALE_TIMEOUT_MS) {
+                return;
+            }
+            if (uploadFile) {
+                uploadFile.close();
+                LittleFS.remove(uploadPath);
+            }
+            uploadActive = false;
+            uploadOwner = nullptr;
         }
+
+        uploadOwner = request;
+        uploadLastChunkMs = nowMs;
         uploadFailed = false;
         uploadActive = false;
         uploadPath = "";
+
+        request->onDisconnect([this, request]() {
+            if (uploadOwner == request) {
+                if (uploadActive && uploadFile) {
+                    uploadFile.close();
+                    LittleFS.remove(uploadPath);
+                }
+                uploadActive = false;
+                uploadOwner = nullptr;
+            }
+        });
 
         if (!isHttpAuthorized(request) ||
             !gOfflineGallery.isMounted() ||
             gMachine.systemState.load(std::memory_order_acquire) != PLOTTER_STATE_IDLE ||
             !request->hasParam("name") ||
-            total < sizeof(PlotterFileHeader)) {
+            total < sizeof(PlotterFileHeader) ||
+            total > gOfflineGallery.freeBytes()) {
             uploadFailed = true;
             return;
         }
@@ -661,10 +708,11 @@ void NetworkServer::handleApiFileUploadBody(
         uploadActive = true;
     }
 
-    if (uploadFailed || !uploadActive) {
+    if (uploadOwner != request || uploadFailed || !uploadActive) {
         return;
     }
 
+    uploadLastChunkMs = nowMs;
     if (len > 0U && uploadFile.write(data, len) != len) {
         uploadFile.close();
         LittleFS.remove(uploadPath);
@@ -700,7 +748,18 @@ void NetworkServer::handleApiFileUploadComplete(AsyncWebServerRequest* request) 
         request->send(401, "application/json", "{\"error\":\"unauthorized\"}");
         return;
     }
-    if (uploadFailed) {
+    if (uploadOwner != request) {
+        request->send(409, "application/json", "{\"error\":\"upload_busy_or_empty\"}");
+        return;
+    }
+    const bool failed = uploadFailed || uploadActive;
+    if (uploadActive && uploadFile) {
+        uploadFile.close();
+        LittleFS.remove(uploadPath);
+        uploadActive = false;
+    }
+    uploadOwner = nullptr;
+    if (failed) {
         request->send(400, "application/json", "{\"error\":\"invalid_upload\"}");
         return;
     }

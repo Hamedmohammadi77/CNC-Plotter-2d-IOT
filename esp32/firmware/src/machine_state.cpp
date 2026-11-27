@@ -35,8 +35,8 @@ void MotionRingBuffer::drainByConsumer() {
 }
 
 uint8_t MotionRingBuffer::freeSlotCount() const {
-    const uint32_t head = writeHead.load(std::memory_order_acquire);
     const uint32_t tail = readTail.load(std::memory_order_acquire);
+    const uint32_t head = writeHead.load(std::memory_order_acquire);
     const uint32_t used = head - tail;
     return (used >= CAPACITY) ? 0U : static_cast<uint8_t>(CAPACITY - used);
 }
@@ -67,16 +67,36 @@ PlotterConfigPayload MachineState::copyConfig() const {
 
 PlotterConfigPayload MachineState::sanitizeConfig(const PlotterConfigPayload& rawConfig) const {
     PlotterConfigPayload sanitized = rawConfig;
+    sanitized.backlash_mode = (sanitized.backlash_mode == PLOTTER_BACKLASH_DISABLED)
+        ? PLOTTER_BACKLASH_DISABLED
+        : PLOTTER_BACKLASH_FIRMWARE;
+    sanitized.axis_invert_mask &=
+        (PLOTTER_AXIS_INVERT_X | PLOTTER_AXIS_INVERT_Y | PLOTTER_AXIS_INVERT_Z | PLOTTER_AXIS_SWAP_XY);
+    sanitized.reserved = 0U;
+
     if (sanitized.steps_per_mm_x_x100 == 0U) sanitized.steps_per_mm_x_x100 = PLOTTER_DEFAULT_STEPS_PER_MM_X100;
     if (sanitized.steps_per_mm_y_x100 == 0U) sanitized.steps_per_mm_y_x100 = PLOTTER_DEFAULT_STEPS_PER_MM_X100;
     if (sanitized.steps_per_mm_z_x100 == 0U) sanitized.steps_per_mm_z_x100 = PLOTTER_DEFAULT_STEPS_PER_MM_X100;
     if (sanitized.default_draw_delay_us < PLOTTER_MIN_STEP_DELAY_US) sanitized.default_draw_delay_us = PLOTTER_MIN_STEP_DELAY_US;
     if (sanitized.default_rapid_delay_us < PLOTTER_MIN_STEP_DELAY_US) sanitized.default_rapid_delay_us = PLOTTER_MIN_STEP_DELAY_US;
     if (sanitized.default_z_delay_us < PLOTTER_MIN_STEP_DELAY_US) sanitized.default_z_delay_us = PLOTTER_MIN_STEP_DELAY_US;
+
+    if (sanitized.max_travel_x > 32766U) sanitized.max_travel_x = 32766U;
+    if (sanitized.max_travel_y > 32766U) sanitized.max_travel_y = 32766U;
+
+    if (sanitized.z_min_pos < -32767) sanitized.z_min_pos = -32767;
+    if (sanitized.z_max_pos > 32766) sanitized.z_max_pos = 32766;
     if (sanitized.z_min_pos > sanitized.z_max_pos) {
         sanitized.z_min_pos = PLOTTER_DEFAULT_Z_MIN_POS;
         sanitized.z_max_pos = PLOTTER_DEFAULT_Z_MAX_POS;
     }
+    if (sanitized.z_up_pos < sanitized.z_min_pos) sanitized.z_up_pos = sanitized.z_min_pos;
+    if (sanitized.z_up_pos > sanitized.z_max_pos) sanitized.z_up_pos = sanitized.z_max_pos;
+    if (sanitized.z_down_pos < sanitized.z_min_pos) sanitized.z_down_pos = sanitized.z_min_pos;
+    if (sanitized.z_down_pos > sanitized.z_max_pos) sanitized.z_down_pos = sanitized.z_max_pos;
+
+    if (sanitized.coil_idle_timeout_ms < 100U) sanitized.coil_idle_timeout_ms = 100U;
+    if (sanitized.coil_idle_timeout_ms > 2000U) sanitized.coil_idle_timeout_ms = 2000U;
     return sanitized;
 }
 
@@ -155,6 +175,7 @@ bool MachineState::requestQueueFlushAndWait(uint32_t timeoutMs) {
     const uint32_t limitTicks = pdMS_TO_TICKS(timeoutMs);
     while (flushQueueRequested.load(std::memory_order_acquire)) {
         if ((xTaskGetTickCount() - startTick) >= limitTicks) {
+            flushQueueRequested.store(false, std::memory_order_release);
             return false;
         }
         vTaskDelay(1);

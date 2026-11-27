@@ -2,6 +2,7 @@
 #include "board_config.h"
 #include <ESPmDNS.h>
 #include <WiFi.h>
+#include <freertos/task.h>
 #include <cstdio>
 #include <cstring>
 
@@ -16,10 +17,20 @@ void WifiManager::initialize() {
 }
 
 void WifiManager::tick() {
+    StoredWifiSettings nextSettings{};
+    bool shouldReconnect = false;
+
+    taskENTER_CRITICAL(&stateMutex);
     if (reconnectPending && static_cast<int32_t>(millis() - reconnectDeadlineMs) >= 0) {
         reconnectPending = false;
         currentSettings = pendingSettings;
-        applyStoredSettings(currentSettings);
+        nextSettings = currentSettings;
+        shouldReconnect = true;
+    }
+    taskEXIT_CRITICAL(&stateMutex);
+
+    if (shouldReconnect) {
+        applyStoredSettings(nextSettings);
     }
 }
 
@@ -35,12 +46,17 @@ bool WifiManager::scheduleWifiConfigUpdate(const PlotterWifiConfigPayload& paylo
     updated.ssid[32] = '\0';
     updated.password[64] = '\0';
 
+    if (updated.wifiMode == PLOTTER_WIFI_STA_ONLY && updated.ssid[0] == '\0') {
+        return false;
+    }
+
     if ((payload.flags & PLOTTER_WFLAG_PERSIST_NVS) != 0U) {
         if (!gStorageNvs.saveWifiSettings(updated)) {
             return false;
         }
     }
 
+    taskENTER_CRITICAL(&stateMutex);
     if ((payload.flags & PLOTTER_WFLAG_RECONNECT_NOW) != 0U) {
         pendingSettings = updated;
         reconnectDeadlineMs = millis() + 400U;
@@ -48,6 +64,7 @@ bool WifiManager::scheduleWifiConfigUpdate(const PlotterWifiConfigPayload& paylo
     } else {
         currentSettings = updated;
     }
+    taskEXIT_CRITICAL(&stateMutex);
     return true;
 }
 
@@ -133,11 +150,14 @@ String WifiManager::activeSsidString() const {
 }
 
 uint8_t WifiManager::activeModeCode() const {
-    return currentSettings.wifiMode;
+    taskENTER_CRITICAL(&stateMutex);
+    const uint8_t mode = currentSettings.wifiMode;
+    taskEXIT_CRITICAL(&stateMutex);
+    return mode;
 }
 
 bool WifiManager::isSoftApActive() const {
-    return softApRunning;
+    return softApRunning.load(std::memory_order_acquire);
 }
 
 }

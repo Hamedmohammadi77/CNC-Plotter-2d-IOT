@@ -28,7 +28,7 @@ private:
     bool stepSingleAxisToTarget(PlotterAxis axis, int32_t targetSteps, uint16_t stepDelayUs, bool allowInterrupt);
     void injectBacklashIfReversed(PlotterAxis axis, int8_t nextDirection, uint16_t stepDelayUs);
     void waitStepInterval(uint16_t delayUs, uint32_t& yieldCounter);
-    void dwellMillisecondsInterruptible(uint16_t durationMs);
+    bool dwellMillisecondsInterruptible(uint16_t durationMs, bool allowPause = true);
 
     int32_t clampStepsWithSoftLimitFlag(PlotterAxis axis, int32_t requestedSteps);
     uint16_t resolveEffectiveDelayUs(uint8_t cmd, uint16_t requestedDelayUs) const;

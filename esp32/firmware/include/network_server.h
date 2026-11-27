@@ -3,6 +3,7 @@
 
 #include <ESPAsyncWebServer.h>
 #include <FS.h>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <plotter_protocol.h>
@@ -18,6 +19,8 @@ public:
 private:
     static constexpr size_t RX_BUFFER_CAPACITY = 2048U;
     static constexpr uint32_t TELEMETRY_PERIOD_MS = 50U;
+    static constexpr uint32_t AUTH_HANDSHAKE_TIMEOUT_MS = 10000U;
+    static constexpr uint32_t UPLOAD_STALE_TIMEOUT_MS = 10000U;
 
     void configureHttpRoutes();
     void handleWebSocketEvent(
@@ -65,8 +68,8 @@ private:
     AsyncWebServer httpServer{SERVER_LISTEN_PORT};
     AsyncWebSocket webSocket{"/ws"};
 
-    uint32_t activeClientId = 0U;
-    uint32_t lastActivityMs = 0U;
+    std::atomic<uint32_t> activeClientId{0U};
+    std::atomic<uint32_t> lastActivityMs{0U};
     uint32_t lastTelemetryMs = 0U;
     uint8_t lastSentState = PLOTTER_STATE_BOOTING;
 
@@ -77,6 +80,8 @@ private:
 
     File uploadFile;
     String uploadPath;
+    AsyncWebServerRequest* uploadOwner = nullptr;
+    uint32_t uploadLastChunkMs = 0U;
     bool uploadActive = false;
     bool uploadFailed = false;
 };
