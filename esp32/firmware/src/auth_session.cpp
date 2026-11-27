@@ -3,6 +3,7 @@
 #include "machine_state.h"
 #include <cstdio>
 #include <cstring>
+#include <esp_random.h>
 #include <esp_system.h>
 #include <esp_timer.h>
 #include <mbedtls/md.h>

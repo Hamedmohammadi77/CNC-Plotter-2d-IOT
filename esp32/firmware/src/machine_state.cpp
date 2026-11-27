@@ -1,5 +1,6 @@
 #include "machine_state.h"
 #include "board_config.h"
+#include <esp_random.h>
 #include <esp_system.h>
 #include <freertos/task.h>
 

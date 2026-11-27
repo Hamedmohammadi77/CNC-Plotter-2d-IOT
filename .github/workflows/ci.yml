@@ -11,7 +11,7 @@ jobs:
     name: API Header & Golden Vectors
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Compile & verify plotter_protocol.h (C++17)
         run: |
           cat << 'EOF' > /tmp/test_api.cpp
@@ -53,11 +53,11 @@ jobs:
       matrix:
         env: [ esp32-s3-core, esp32-s3-full ]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v5
         with:
           path: ~/.platformio
           key: pio-${{ runner.os }}-${{ hashFiles('esp32/firmware/platformio.ini') }}
@@ -71,7 +71,7 @@ jobs:
     name: Android Unit Tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Check Android Gradle wrapper
         id: check
         run: |
@@ -81,7 +81,7 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
             echo "Android project not scaffolded yet -- skipping Gradle tests."
           fi
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         if: steps.check.outputs.exists == 'true'
         with:
           distribution: temurin
