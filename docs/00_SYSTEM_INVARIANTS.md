@@ -1,4 +1,4 @@
-> **Canonical Contract Notice (v1.1):** Wire format, pinout switching (\BOARD_PINOUT_V1_PROTOTYPE\), ESP32-owned backlash, plain \ws://<ip>:8080/ws\ + offline HMAC auth, and \65.19 steps/mm\ defaults are locked in [\pi/PROTOCOL_SPEC.md\](../api/PROTOCOL_SPEC.md). Where this draft differs, \pi/PROTOCOL_SPEC.md\ wins.
+> **Canonical Contract Notice (v1.1):** Wire format, pinout switching (`BOARD_PINOUT_V1_PROTOTYPE`), ESP32-owned backlash, plain `ws://<ip>:8080/ws` + offline HMAC auth, and `65.19 steps/mm` defaults are locked in [`api/PROTOCOL_SPEC.md`](../api/PROTOCOL_SPEC.md). Where this draft differs, `api/PROTOCOL_SPEC.md` wins.
 
 
 # 00_SYSTEM_INVARIANTS.md

@@ -31,14 +31,34 @@ bool AuthSession::isAuthRequired() const {
     return PLOTTER_ENABLE_AUTH != 0;
 }
 
-bool AuthSession::isClientAuthorized() const {
+bool AuthSession::isClientAuthorized() {
     if (!isAuthRequired()) {
         return true;
     }
     if (!sessionAuthenticated) {
         return false;
     }
-    return esp_timer_get_time() < sessionExpiresAtUs;
+    if (esp_timer_get_time() >= sessionExpiresAtUs) {
+        sessionAuthenticated = false;
+        gMachine.isAuthenticated.store(false, std::memory_order_release);
+        return false;
+    }
+    return true;
+}
+
+bool AuthSession::verifySecretHex(const char* candidateHex) const {
+    if (candidateHex == nullptr || std::strlen(candidateHex) != 32U) {
+        return false;
+    }
+    char expectedHex[33]{};
+    formatSecretHex(expectedHex);
+    uint8_t diff = 0U;
+    for (size_t i = 0U; i < 32U; ++i) {
+        char c = candidateHex[i];
+        if (c >= 'a' && c <= 'f') c = static_cast<char>(c - ('a' - 'A'));
+        diff |= static_cast<uint8_t>(c ^ expectedHex[i]);
+    }
+    return diff == 0U;
 }
 
 void AuthSession::resetClientSession() {
@@ -46,6 +66,7 @@ void AuthSession::resetClientSession() {
     lastUsedNonce = 0U;
     hasUsedNonce = false;
     challengeIssued = false;
+    failedAttempts = 0U;
     sessionAuthenticated = !isAuthRequired();
     sessionExpiresAtUs = 0;
     gMachine.isAuthenticated.store(sessionAuthenticated, std::memory_order_release);
@@ -124,7 +145,13 @@ PlotterAuthResultPayload AuthSession::verifyHandshake(const PlotterAuthHandshake
     uint8_t expectedMac[32]{};
     if (!computeExpectedHmac(activeChallenge, handshake.client_nonce, expectedMac) ||
         !constantTimeCompare32(expectedMac, handshake.hmac_sha256)) {
-        result.status = PLOTTER_AUTH_INVALID_SIG;
+        ++failedAttempts;
+        if (failedAttempts >= MAX_FAILED_ATTEMPTS) {
+            challengeIssued = false;
+            result.status = PLOTTER_AUTH_EXPIRED;
+        } else {
+            result.status = PLOTTER_AUTH_INVALID_SIG;
+        }
         result.session_ttl_s = 0U;
         return result;
     }

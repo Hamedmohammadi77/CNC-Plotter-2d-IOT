@@ -15,8 +15,11 @@ public:
     PlotterAuthResultPayload verifyHandshake(const PlotterAuthHandshakePayload& handshake);
     void resetClientSession();
 
+    static constexpr uint8_t MAX_FAILED_ATTEMPTS = 5U;
+
     bool isAuthRequired() const;
-    bool isClientAuthorized() const;
+    bool isClientAuthorized();
+    bool verifySecretHex(const char* candidateHex) const;
 
     void formatSecretHex(char outHex[33]) const;
     void formatPairingQrPayload(const char* ipAddress, uint16_t port, char* outBuf, size_t outSize) const;
@@ -32,6 +35,7 @@ private:
     bool hasUsedNonce = false;
     bool challengeIssued = false;
     bool sessionAuthenticated = false;
+    uint8_t failedAttempts = 0U;
     int64_t sessionExpiresAtUs = 0;
 };
 

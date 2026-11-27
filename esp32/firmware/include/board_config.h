@@ -7,7 +7,11 @@ namespace plotter {
 constexpr uint32_t FIRMWARE_VERSION_CODE = 0x00020000U;
 constexpr const char* DEVICE_MDNS_HOSTNAME = "cnc-plotter";
 constexpr const char* SOFTAP_SSID_PREFIX = "ESP32-Plotter-";
-constexpr const char* SOFTAP_DEFAULT_PASSWORD = "password123";
+#ifndef PLOTTER_SOFTAP_PASSWORD
+#define PLOTTER_SOFTAP_PASSWORD "password123"
+#endif
+
+constexpr const char* SOFTAP_DEFAULT_PASSWORD = PLOTTER_SOFTAP_PASSWORD;
 constexpr uint16_t SERVER_LISTEN_PORT = 8080U;
 constexpr uint32_t STA_CONNECT_TIMEOUT_MS = 8000U;
 

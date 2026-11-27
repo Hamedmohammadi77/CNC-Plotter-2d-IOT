@@ -37,9 +37,11 @@ void MotionEngine::taskEntryPoint(void* parameter) {
 }
 
 void MotionEngine::runLoop() {
+    uint8_t burstCount = 0U;
     for (;;) {
         handleControlRequests();
 
+        bool executedStreamBlock = false;
         const uint8_t state = gMachine.systemState.load(std::memory_order_acquire);
         if (state == PLOTTER_STATE_IDLE) {
             handleImmediateTasks();
@@ -47,13 +49,23 @@ void MotionEngine::runLoop() {
         } else if (state == PLOTTER_STATE_STREAMING) {
             if (hasInterruptedBlock || !gMachine.motionQueue.isEmpty()) {
                 executeQueuedBlock();
+                executedStreamBlock = true;
             }
         }
 
-        const PlotterConfigPayload cfg = gMachine.copyConfig();
-        gStepperDriver.enforceThermalWatchdog(cfg.coil_idle_timeout_ms);
-        gMachine.activeStepDelayUs.store(0U, std::memory_order_relaxed);
-        vTaskDelay(1);
+        if (executedStreamBlock) {
+            ++burstCount;
+            if (burstCount >= 16U) {
+                burstCount = 0U;
+                vTaskDelay(1);
+            }
+        } else {
+            burstCount = 0U;
+            const PlotterConfigPayload cfg = gMachine.copyConfig();
+            gStepperDriver.enforceThermalWatchdog(cfg.coil_idle_timeout_ms);
+            gMachine.activeStepDelayUs.store(0U, std::memory_order_relaxed);
+            vTaskDelay(1);
+        }
     }
 }
 

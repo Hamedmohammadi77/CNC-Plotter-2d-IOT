@@ -25,7 +25,7 @@ struct KeypadAdcRange {
     char keyChar;
 };
 
-constexpr KeypadAdcRange KEYPAD_RANGES[16] = {
+constexpr KeypadAdcRange KEYPAD_RANGES[] = {
     {3700, 4095, ' '},
     { 100,  250, '1'}, { 251,  450, '2'}, { 451,  650, '3'}, { 651,  850, 'A'},
     { 851, 1050, '4'}, {1051, 1250, '5'}, {1251, 1450, '6'}, {1451, 1650, 'B'},

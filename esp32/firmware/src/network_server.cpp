@@ -130,7 +130,7 @@ void NetworkServer::onClientConnect(AsyncWebSocketClient* client) {
         const bool existingStale =
             (existing == nullptr) ||
             (existing->status() != WS_CONNECTED) ||
-            ((millis() - lastActivityMs) > PLOTTER_COMM_TIMEOUT_MS);
+            ((millis() - lastActivityMs) > (PLOTTER_COMM_TIMEOUT_MS * 2U));
 
         if (!existingStale) {
             sendCmdAck(client, 0U, 0U, PLOTTER_ERR_CLIENT_BUSY);
@@ -190,14 +190,7 @@ void NetworkServer::processBinaryPayload(AsyncWebSocketClient* client, const uin
 }
 
 void NetworkServer::dispatchFrame(AsyncWebSocketClient* client, const PlotterFrameView& view) {
-    const bool isEstop =
-        (view.msg_type == PLOTTER_MSG_SYSTEM) &&
-        (view.payload_len == sizeof(PlotterSystemPayload)) &&
-        (view.payload != nullptr) &&
-        (view.payload[0] == PLOTTER_SYS_EMERGENCY_STOP);
-
     const bool bypassAuth =
-        isEstop ||
         view.msg_type == PLOTTER_MSG_AUTH_HANDSHAKE ||
         view.msg_type == PLOTTER_MSG_PING ||
         view.msg_type == PLOTTER_MSG_CONFIG_GET;
@@ -473,6 +466,8 @@ void NetworkServer::handleAuthHandshakeFrame(AsyncWebSocketClient* client, const
     if (result.status == PLOTTER_AUTH_OK) {
         sendConfigReport(client);
         sendTelemetry(client);
+    } else if (result.status == PLOTTER_AUTH_EXPIRED) {
+        client->close();
     }
 }
 
@@ -571,9 +566,7 @@ bool NetworkServer::isHttpAuthorized(AsyncWebServerRequest* request) const {
     if (!request->hasHeader("X-Plotter-Auth")) {
         return false;
     }
-    char expectedSecret[33]{};
-    gAuthSession.formatSecretHex(expectedSecret);
-    return request->getHeader("X-Plotter-Auth")->value().equalsIgnoreCase(expectedSecret);
+    return gAuthSession.verifySecretHex(request->getHeader("X-Plotter-Auth")->value().c_str());
 }
 
 void NetworkServer::handleApiInfo(AsyncWebServerRequest* request) {
