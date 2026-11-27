@@ -1,10 +1,13 @@
-name: Monorepo CI
+name: CI - API Contract
 
 on:
   push:
     branches: [ main ]
+    paths: [ 'api/**', '.github/workflows/ci-api.yml' ]
   pull_request:
     branches: [ main ]
+    paths: [ 'api/**', '.github/workflows/ci-api.yml' ]
+  workflow_dispatch:
 
 jobs:
   api-contract:
@@ -44,51 +47,3 @@ jobs:
           EOF
           g++ -std=c++17 -Wall -Wextra -Werror -Iapi/include /tmp/test_api.cpp -o /tmp/test_api
           /tmp/test_api
-
-  esp32-firmware:
-    name: ESP32-S3 Firmware (${{ matrix.env }})
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        env: [ esp32-s3-core, esp32-s3-full ]
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.11"
-      - uses: actions/cache@v5
-        with:
-          path: ~/.platformio
-          key: pio-${{ runner.os }}-${{ hashFiles('esp32/firmware/platformio.ini') }}
-          restore-keys: pio-${{ runner.os }}-
-      - name: Install PlatformIO
-        run: pip install -U platformio
-      - name: Build ${{ matrix.env }}
-        run: pio run -d esp32/firmware -e ${{ matrix.env }}
-
-  android-app:
-    name: Android Unit Tests
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - name: Check Android Gradle wrapper
-        id: check
-        run: |
-          if [ -f android/gradlew ]; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-            echo "Android project not scaffolded yet -- skipping Gradle tests."
-          fi
-      - uses: actions/setup-java@v5
-        if: steps.check.outputs.exists == 'true'
-        with:
-          distribution: temurin
-          java-version: "17"
-      - name: Run Android unit tests
-        if: steps.check.outputs.exists == 'true'
-        working-directory: android
-        run: |
-          chmod +x gradlew
-          ./gradlew testDebugUnitTest

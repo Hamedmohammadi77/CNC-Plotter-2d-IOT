@@ -13,6 +13,13 @@ This project is split so **Android** and **ESP32-S3** teams build simultaneously
 
 ## 2. Git Workflow (Conflict-Free)
 
+0. One-time local Git setup (blocks accidental pushes to `main` or frozen `api/`):
+   ```powershell
+   git config --local core.hooksPath .githooks
+   git config --local pull.rebase true
+   git config --local fetch.prune true
+   git config --local push.autoSetupRemote true
+   ```
 1. Always branch from updated `main`:
    * Firmware: `git checkout -b esp32/<short-topic>`
    * Android:  `git checkout -b android/<short-topic>`
