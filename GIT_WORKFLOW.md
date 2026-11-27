@@ -1,13 +1,3 @@
-$ErrorActionPreference = "Stop"
-$utf8NoBom = [System.Text.UTF8Encoding]::new($false)
-
-# 1. Start a clean docs branch from main (keeps android/mvp-core purely for Android)
-git checkout main
-git pull --ff-only origin main
-git checkout -B docs/git-workflow main
-
-# 2. Write GIT_WORKFLOW.md in the repository root
-$gitWorkflow = @'
 # Git & Sync Guide (`CNC-Plotter-2d-IOT`)
 
 Quick reference for **Amir-Hossein** (`android/`) and **Hamed** (`esp32/`) to work in parallel with zero merge conflicts.
@@ -143,33 +133,3 @@ gh pr checks --watch               # Live-watch CI checks in terminal
 gh run list -L 5                   # Recent CI runs
 gh run view <run-id> --log-failed  # Print only failing CI logs
 ```
-'@
-
-[System.IO.File]::WriteAllText((Join-Path (Get-Location) "GIT_WORKFLOW.md"), $gitWorkflow.Replace("`r`n", "`n").TrimEnd("`n") + "`n", $utf8NoBom)
-Write-Host "[OK] Created GIT_WORKFLOW.md"
-
-# 3. Link GIT_WORKFLOW.md in README.md Documentation Index
-$readmePath = Join-Path (Get-Location) "README.md"
-$readmeTxt = [System.IO.File]::ReadAllText($readmePath, $utf8NoBom).Replace("`r`n", "`n")
-$oldRow = '| **Shared** | [`docs/00_SYSTEM_INVARIANTS.md`](docs/00_SYSTEM_INVARIANTS.md) &bull; [`docs/PARALLEL_DEV_GUIDE.md`](docs/PARALLEL_DEV_GUIDE.md) |'
-$newRow = '| **Shared** | [`GIT_WORKFLOW.md`](GIT_WORKFLOW.md) &bull; [`docs/00_SYSTEM_INVARIANTS.md`](docs/00_SYSTEM_INVARIANTS.md) &bull; [`docs/PARALLEL_DEV_GUIDE.md`](docs/PARALLEL_DEV_GUIDE.md) |'
-if ($readmeTxt.Contains($oldRow)) {
-    [System.IO.File]::WriteAllText($readmePath, $readmeTxt.Replace($oldRow, $newRow), $utf8NoBom)
-    Write-Host "[OK] Linked GIT_WORKFLOW.md in README.md"
-}
-
-# 4. Commit, push PR, verify, merge, and sync android/mvp-core to latest main
-git add GIT_WORKFLOW.md README.md
-git commit -m "docs: add root GIT_WORKFLOW.md quick guide for parallel sync"
-git push
-gh pr create --base main --head docs/git-workflow `
-  --title "docs: add root GIT_WORKFLOW.md sync & recovery guide" `
-  --body "Adds a concise root Git & sync cheatsheet for Amir-Hossein (android/) and Hamed (esp32/), linked from README.md."
-gh pr checks --watch
-gh pr merge --squash --delete-branch
-
-# 5. Update main and rebase your fresh android/mvp-core branch onto it
-git checkout main
-git pull --ff-only origin main
-git checkout -B android/mvp-core main
-git status -sb
