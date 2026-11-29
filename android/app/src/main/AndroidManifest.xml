@@ -5,21 +5,16 @@
         android:name="android.hardware.camera"
         android:required="false" />
 
-    <!-- Local LAN / SoftAP WebSocket & HTTP communication -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
-
-    <!-- Offline QR Pairing Scanner -->
     <uses-permission android:name="android.permission.CAMERA" />
-
-    <!-- Keep long plots streaming reliably while screen is locked -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- Required for local plain ws://192.168.4.1:8080/ws and http://192.168.4.1:8080/api/* -->
     <application
         android:name=".PlotterApp"
         android:allowBackup="false"
@@ -32,11 +27,17 @@
 
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".service.PlotterForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
     </application>
 </manifest>
