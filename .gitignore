@@ -1,6 +1,5 @@
 # Local AI context & CLI exports
 project_full_context.txt
-project_to_text.py
 github-settings-backup/
 
 # PlatformIO / ESP-IDF / Arduino
