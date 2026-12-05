@@ -206,6 +206,28 @@ bool MachineState::takePendingJogRequest(JogRequest& outRequest) {
     return available;
 }
 
+bool MachineState::submitMoveToRequest(const MoveToRequest& request) {
+    taskENTER_CRITICAL(&commandMutex);
+    const bool accepted = !moveToPending;
+    if (accepted) {
+        pendingMoveTo = request;
+        moveToPending = true;
+    }
+    taskEXIT_CRITICAL(&commandMutex);
+    return accepted;
+}
+
+bool MachineState::takePendingMoveToRequest(MoveToRequest& outRequest) {
+    taskENTER_CRITICAL(&commandMutex);
+    const bool available = moveToPending;
+    if (available) {
+        outRequest = pendingMoveTo;
+        moveToPending = false;
+    }
+    taskEXIT_CRITICAL(&commandMutex);
+    return available;
+}
+
 bool MachineState::submitImmediateTask(ImmediateMotionTask task, uint8_t param) {
     taskENTER_CRITICAL(&commandMutex);
     const bool accepted = (pendingTask == ImmediateMotionTask::NONE);

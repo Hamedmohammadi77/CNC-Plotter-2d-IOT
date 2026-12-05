@@ -18,6 +18,13 @@ struct MotionBlock {
     uint16_t stepDelayUs;
 };
 
+struct MoveToRequest {
+    int32_t targetStepsX;
+    int32_t targetStepsY;
+    uint16_t stepDelayUs;
+    bool bypassSoftLimits;
+};
+
 struct JogRequest {
     int32_t stepDelta;
     uint16_t stepDelayUs;
@@ -68,6 +75,8 @@ public:
     bool requestQueueFlushAndWait(uint32_t timeoutMs);
     bool submitJogRequest(const JogRequest& request);
     bool takePendingJogRequest(JogRequest& outRequest);
+    bool submitMoveToRequest(const MoveToRequest& request);
+    bool takePendingMoveToRequest(MoveToRequest& outRequest);
     bool submitImmediateTask(ImmediateMotionTask task, uint8_t param);
     bool takePendingImmediateTask(ImmediateMotionTask& outTask, uint8_t& outParam);
 
@@ -105,6 +114,9 @@ private:
 
     bool jogPending = false;
     JogRequest pendingJog{};
+
+    bool moveToPending = false;
+    MoveToRequest pendingMoveTo{};
 
     ImmediateMotionTask pendingTask = ImmediateMotionTask::NONE;
     uint8_t pendingTaskParam = 0U;

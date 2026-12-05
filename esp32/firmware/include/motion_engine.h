@@ -10,6 +10,19 @@ class MotionEngine {
 public:
     void startTask();
     void triggerEmergencyStopImmediate();
+    bool requestSafeReturnHome(bool homeZToZero = false);
+    bool requestSafeMoveToMm(
+        float xMm,
+        float yMm,
+        uint16_t stepDelayUs = 0U,
+        bool bypassSoftLimits = false
+    );
+    bool requestSafeMoveToSteps(
+        int32_t targetStepsX,
+        int32_t targetStepsY,
+        uint16_t stepDelayUs = 0U,
+        bool bypassSoftLimits = false
+    );
 
 private:
     static void taskEntryPoint(void* parameter);
@@ -21,8 +34,18 @@ private:
     void handleResumeTransition();
     void handleImmediateTasks();
     void handlePendingJog();
+    void handlePendingMoveTo();
     void executeQueuedBlock();
     void finalizeCompletedJob(const PlotterConfigPayload& cfg);
+    bool safeReturnHome(const PlotterConfigPayload& cfg, bool homeZToZero = false);
+    bool safeMoveToSteps(
+        const PlotterConfigPayload& cfg,
+        int32_t targetStepsX,
+        int32_t targetStepsY,
+        uint16_t stepDelayUs,
+        bool bypassSoftLimits,
+        bool homeZToZero = false
+    );
 
     bool stepCoordinatedLine(int32_t deltaX, int32_t deltaY, int32_t deltaZ, uint16_t stepDelayUs);
     bool stepSingleAxisToTarget(PlotterAxis axis, int32_t targetSteps, uint16_t stepDelayUs, bool allowInterrupt);

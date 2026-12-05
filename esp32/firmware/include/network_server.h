@@ -53,6 +53,7 @@ private:
 
     bool isHttpAuthorized(AsyncWebServerRequest* request) const;
     void handleApiInfo(AsyncWebServerRequest* request);
+    void handleApiGoto(AsyncWebServerRequest* request);
     void handleApiFilesList(AsyncWebServerRequest* request);
     void handleApiFilesDelete(AsyncWebServerRequest* request);
     void handleApiFilesRun(AsyncWebServerRequest* request);

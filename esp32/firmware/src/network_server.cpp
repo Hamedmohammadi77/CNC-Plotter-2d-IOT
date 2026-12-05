@@ -346,14 +346,8 @@ void NetworkServer::handleSystemFrame(AsyncWebSocketClient* client, const Plotte
             break;
 
         case PLOTTER_SYS_HOME:
-            if (state != PLOTTER_STATE_IDLE) {
-                result = PLOTTER_ERR_INVALID_STATE;
-            } else {
-                const ImmediateMotionTask task =
-                    (payload.param == 1U) ? ImmediateMotionTask::HOME_XYZ : ImmediateMotionTask::HOME_XY;
-                result = gMachine.submitImmediateTask(task, 0U)
-                    ? PLOTTER_ERR_NONE : PLOTTER_ERR_INVALID_STATE;
-            }
+            result = gMotionEngine.requestSafeReturnHome(payload.param == 1U)
+                ? PLOTTER_ERR_NONE : PLOTTER_ERR_INVALID_STATE;
             break;
 
         case PLOTTER_SYS_PAUSE:
@@ -558,6 +552,9 @@ void NetworkServer::configureHttpRoutes() {
     httpServer.on("/api/info", HTTP_GET, [this](AsyncWebServerRequest* request) {
         handleApiInfo(request);
     });
+    httpServer.on("/api/goto", HTTP_GET, [this](AsyncWebServerRequest* request) {
+        handleApiGoto(request);
+    });
     httpServer.on("/api/files", HTTP_GET, [this](AsyncWebServerRequest* request) {
         handleApiFilesList(request);
     });
@@ -601,6 +598,24 @@ void NetworkServer::handleApiInfo(AsyncWebServerRequest* request) {
     json += "\"fs_free_bytes\":" + String(gOfflineGallery.freeBytes());
     json += "}";
     request->send(200, "application/json", json);
+}
+
+void NetworkServer::handleApiGoto(AsyncWebServerRequest* request) {
+    if (!isHttpAuthorized(request)) {
+        request->send(401, "application/json", "{\"error\":\"unauthorized\"}");
+        return;
+    }
+    if (!request->hasParam("x") || !request->hasParam("y")) {
+        request->send(400, "application/json", "{\"error\":\"missing_xy\"}");
+        return;
+    }
+    const float xMm = request->getParam("x")->value().toFloat();
+    const float yMm = request->getParam("y")->value().toFloat();
+    if (!gMotionEngine.requestSafeMoveToMm(xMm, yMm)) {
+        request->send(409, "application/json", "{\"error\":\"busy_or_invalid_state\"}");
+        return;
+    }
+    request->send(200, "application/json", "{\"ok\":true}");
 }
 
 void NetworkServer::handleApiFilesList(AsyncWebServerRequest* request) {

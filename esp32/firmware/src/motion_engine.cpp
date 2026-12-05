@@ -4,6 +4,7 @@
 #include "machine_state.h"
 #include "stepper_driver.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <esp_rom_sys.h>
 #include <esp_timer.h>
@@ -32,6 +33,55 @@ void MotionEngine::triggerEmergencyStopImmediate() {
     gMachine.systemState.store(PLOTTER_STATE_ESTOP_LATCH, std::memory_order_release);
 }
 
+bool MotionEngine::requestSafeReturnHome(bool homeZToZero) {
+    if (gMachine.systemState.load(std::memory_order_acquire) != PLOTTER_STATE_IDLE) {
+        return false;
+    }
+    return gMachine.submitImmediateTask(
+        homeZToZero ? ImmediateMotionTask::HOME_XYZ : ImmediateMotionTask::HOME_XY,
+        0U
+    );
+}
+
+bool MotionEngine::requestSafeMoveToMm(
+    float xMm,
+    float yMm,
+    uint16_t stepDelayUs,
+    bool bypassSoftLimits
+) {
+    if (gMachine.systemState.load(std::memory_order_acquire) != PLOTTER_STATE_IDLE) {
+        return false;
+    }
+    const float clampedXMm = std::clamp(xMm, -327.67f, 327.66f);
+    const float clampedYMm = std::clamp(yMm, -327.67f, 327.66f);
+    const int16_t fixedX = static_cast<int16_t>(std::lround(clampedXMm * 100.0f));
+    const int16_t fixedY = static_cast<int16_t>(std::lround(clampedYMm * 100.0f));
+
+    MoveToRequest req{};
+    req.targetStepsX = gMachine.fixedMmToSteps(PLOTTER_AXIS_X, fixedX);
+    req.targetStepsY = gMachine.fixedMmToSteps(PLOTTER_AXIS_Y, fixedY);
+    req.stepDelayUs = stepDelayUs;
+    req.bypassSoftLimits = bypassSoftLimits;
+    return gMachine.submitMoveToRequest(req);
+}
+
+bool MotionEngine::requestSafeMoveToSteps(
+    int32_t targetStepsX,
+    int32_t targetStepsY,
+    uint16_t stepDelayUs,
+    bool bypassSoftLimits
+) {
+    if (gMachine.systemState.load(std::memory_order_acquire) != PLOTTER_STATE_IDLE) {
+        return false;
+    }
+    MoveToRequest req{};
+    req.targetStepsX = targetStepsX;
+    req.targetStepsY = targetStepsY;
+    req.stepDelayUs = stepDelayUs;
+    req.bypassSoftLimits = bypassSoftLimits;
+    return gMachine.submitMoveToRequest(req);
+}
+
 void MotionEngine::taskEntryPoint(void* parameter) {
     static_cast<MotionEngine*>(parameter)->runLoop();
 }
@@ -46,6 +96,7 @@ void MotionEngine::runLoop() {
         if (state == PLOTTER_STATE_IDLE) {
             handleImmediateTasks();
             handlePendingJog();
+            handlePendingMoveTo();
         } else if (state == PLOTTER_STATE_STREAMING) {
             if (hasInterruptedBlock || !gMachine.motionQueue.isEmpty()) {
                 executeQueuedBlock();
@@ -136,6 +187,52 @@ void MotionEngine::handleResumeTransition() {
     }
 }
 
+bool MotionEngine::safeReturnHome(const PlotterConfigPayload& cfg, bool homeZToZero) {
+    return safeMoveToSteps(cfg, 0, 0, cfg.default_rapid_delay_us, false, homeZToZero);
+}
+
+bool MotionEngine::safeMoveToSteps(
+    const PlotterConfigPayload& cfg,
+    int32_t targetStepsX,
+    int32_t targetStepsY,
+    uint16_t stepDelayUs,
+    bool bypassSoftLimits,
+    bool homeZToZero
+) {
+    const int32_t safeX = bypassSoftLimits
+        ? targetStepsX
+        : clampStepsWithSoftLimitFlag(PLOTTER_AXIS_X, targetStepsX);
+    const int32_t safeY = bypassSoftLimits
+        ? targetStepsY
+        : clampStepsWithSoftLimitFlag(PLOTTER_AXIS_Y, targetStepsY);
+    const uint16_t moveDelay = (stepDelayUs == 0U)
+        ? cfg.default_rapid_delay_us
+        : std::max<uint16_t>(stepDelayUs, PLOTTER_MIN_STEP_DELAY_US);
+
+    // 1. Lift pen up first and wait for settle
+    const int32_t liftZ = gMachine.fixedMmToSteps(PLOTTER_AXIS_Z, cfg.z_up_pos);
+    bool ok = stepSingleAxisToTarget(PLOTTER_AXIS_Z, liftZ, cfg.default_z_delay_us, false) &&
+              dwellMillisecondsInterruptible(cfg.pen_settle_ms, false);
+
+    // 2. Move X axis to target first
+    if (ok) {
+        ok = stepSingleAxisToTarget(PLOTTER_AXIS_X, safeX, moveDelay, false);
+    }
+
+    // 3. Then move Y axis to target
+    if (ok) {
+        ok = stepSingleAxisToTarget(PLOTTER_AXIS_Y, safeY, moveDelay, false);
+    }
+
+    // 4. Optional Z to 0 (only when HOME_XYZ is requested)
+    if (ok && homeZToZero) {
+        ok = stepSingleAxisToTarget(PLOTTER_AXIS_Z, 0, cfg.default_z_delay_us, false);
+    }
+
+    gStepperDriver.deenergizeAll();
+    return ok;
+}
+
 void MotionEngine::handleImmediateTasks() {
     ImmediateMotionTask task = ImmediateMotionTask::NONE;
     uint8_t param = 0U;
@@ -156,15 +253,7 @@ void MotionEngine::handleImmediateTasks() {
         gStepperDriver.deenergizeAll();
     } else if (task == ImmediateMotionTask::HOME_XY || task == ImmediateMotionTask::HOME_XYZ) {
         gMachine.systemState.store(PLOTTER_STATE_HOMING, std::memory_order_release);
-        const int32_t liftZ = gMachine.fixedMmToSteps(PLOTTER_AXIS_Z, cfg.z_up_pos);
-        bool ok = stepSingleAxisToTarget(PLOTTER_AXIS_Z, liftZ, cfg.default_z_delay_us, false) &&
-                  dwellMillisecondsInterruptible(cfg.pen_settle_ms, false) &&
-                  stepSingleAxisToTarget(PLOTTER_AXIS_X, 0, cfg.default_rapid_delay_us, false) &&
-                  stepSingleAxisToTarget(PLOTTER_AXIS_Y, 0, cfg.default_rapid_delay_us, false);
-        if (ok && task == ImmediateMotionTask::HOME_XYZ) {
-            ok = stepSingleAxisToTarget(PLOTTER_AXIS_Z, 0, cfg.default_z_delay_us, false);
-        }
-        gStepperDriver.deenergizeAll();
+        const bool ok = safeReturnHome(cfg, task == ImmediateMotionTask::HOME_XYZ);
         if (ok && !gMachine.estopRequested.load(std::memory_order_acquire) &&
             gMachine.systemState.load(std::memory_order_acquire) == PLOTTER_STATE_HOMING) {
             gMachine.systemState.store(PLOTTER_STATE_IDLE, std::memory_order_release);
@@ -204,14 +293,30 @@ void MotionEngine::handlePendingJog() {
     gStepperDriver.deenergizeAll();
 }
 
+void MotionEngine::handlePendingMoveTo() {
+    MoveToRequest req{};
+    if (!gMachine.takePendingMoveToRequest(req)) {
+        return;
+    }
+
+    gMachine.systemState.store(PLOTTER_STATE_HOMING, std::memory_order_release);
+    const PlotterConfigPayload cfg = gMachine.copyConfig();
+    const bool ok = safeMoveToSteps(
+        cfg,
+        req.targetStepsX,
+        req.targetStepsY,
+        req.stepDelayUs,
+        req.bypassSoftLimits,
+        false
+    );
+    if (ok && !gMachine.estopRequested.load(std::memory_order_acquire) &&
+        gMachine.systemState.load(std::memory_order_acquire) == PLOTTER_STATE_HOMING) {
+        gMachine.systemState.store(PLOTTER_STATE_IDLE, std::memory_order_release);
+    }
+}
+
 void MotionEngine::finalizeCompletedJob(const PlotterConfigPayload& cfg) {
-    const int32_t liftZ = gMachine.fixedMmToSteps(PLOTTER_AXIS_Z, cfg.z_up_pos);
-    const bool ok =
-        stepSingleAxisToTarget(PLOTTER_AXIS_Z, liftZ, cfg.default_z_delay_us, false) &&
-        dwellMillisecondsInterruptible(cfg.pen_settle_ms, false) &&
-        stepSingleAxisToTarget(PLOTTER_AXIS_X, 0, cfg.default_rapid_delay_us, false) &&
-        stepSingleAxisToTarget(PLOTTER_AXIS_Y, 0, cfg.default_rapid_delay_us, false);
-    gStepperDriver.deenergizeAll();
+    const bool ok = safeReturnHome(cfg, false);
     if (ok && !gMachine.estopRequested.load(std::memory_order_acquire)) {
         playChiptuneMelody(static_cast<uint8_t>(ChiptuneMelody::JOB_COMPLETE));
     }

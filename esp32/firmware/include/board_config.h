@@ -8,7 +8,7 @@ constexpr uint32_t FIRMWARE_VERSION_CODE = 0x00020000U;
 constexpr const char* DEVICE_MDNS_HOSTNAME = "cnc-plotter";
 constexpr const char* SOFTAP_SSID_PREFIX = "ESP32-Plotter-";
 #ifndef PLOTTER_SOFTAP_PASSWORD
-#define PLOTTER_SOFTAP_PASSWORD "password123"
+#define PLOTTER_SOFTAP_PASSWORD ""
 #endif
 
 constexpr const char* SOFTAP_DEFAULT_PASSWORD = PLOTTER_SOFTAP_PASSWORD;
