@@ -1,0 +1,44 @@
+#!/bin/sh
+set -e
+
+ZERO_SHA="0000000000000000000000000000000000000000"
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ "$local_sha" = "$ZERO_SHA" ] && continue
+
+  case "$remote_ref" in
+    refs/tags/*) continue ;;
+  esac
+
+  if [ "$remote_ref" = "refs/heads/main" ] && [ "${ALLOW_MAIN_PUSH:-0}" != "1" ]; then
+    echo ""
+    echo "[BLOCKED] Direct push to 'main' is disabled for parallel-dev safety."
+    echo "  -> Use a branch (android/<topic> or esp32/<topic>) and open a PR."
+    echo "  -> Emergency override: ALLOW_MAIN_PUSH=1 git push origin main"
+    echo ""
+    exit 1
+  fi
+
+  if [ "${ALLOW_API_EDIT:-0}" != "1" ]; then
+    if [ "$remote_sha" = "$ZERO_SHA" ]; then
+      if git rev-parse --verify origin/main >/dev/null 2>&1; then
+        RANGE="origin/main...$local_sha"
+      else
+        continue
+      fi
+    else
+      RANGE="$remote_sha..$local_sha"
+    fi
+
+    if git diff --name-only "$RANGE" | grep -q '^api/'; then
+      echo ""
+      echo "[BLOCKED] This push modifies frozen 'api/' wire contract files."
+      echo "  -> Coordinate with both @Hamedmohammadi77 and @amir-hossein-khodaei first."
+      echo "  -> Intentional override: ALLOW_API_EDIT=1 git push"
+      echo ""
+      exit 1
+    fi
+  fi
+done
+
+exit 0

@@ -1,0 +1,8 @@
+# Shared frozen wire contract & repo governance (both developers)
+/api/     @Hamedmohammadi77 @amir-hossein-khodaei
+/docs/    @Hamedmohammadi77 @amir-hossein-khodaei
+/.github/ @Hamedmohammadi77 @amir-hossein-khodaei
+
+# Parallel module ownership
+/esp32/   @Hamedmohammadi77
+/android/ @amir-hossein-khodaei

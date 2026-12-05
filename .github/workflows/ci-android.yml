@@ -1,0 +1,42 @@
+name: CI - Android App
+
+on:
+  push:
+    branches: [ main ]
+    paths: [ 'android/**', 'api/**', '.github/workflows/ci-android.yml' ]
+  pull_request:
+    branches: [ main ]
+    paths: [ 'android/**', 'api/**', '.github/workflows/ci-android.yml' ]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-app:
+    name: Android Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check Android Gradle wrapper
+        id: check
+        run: |
+          if [ -f android/gradlew ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "Android project not scaffolded yet -- skipping Gradle tests."
+          fi
+      - uses: actions/setup-java@v5
+        if: steps.check.outputs.exists == 'true'
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - name: Run Android unit tests
+        if: steps.check.outputs.exists == 'true'
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest

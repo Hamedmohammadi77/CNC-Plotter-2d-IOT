@@ -1,0 +1,32 @@
+name: PR Scope Guard
+
+on:
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  scope-check:
+    name: Verify Parallel-Dev Boundaries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Inspect modified roots
+        run: |
+          CHANGED=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
+          echo "### Changed Paths" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo "$CHANGED" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+          HAS_API=$(echo "$CHANGED" | grep -c '^api/' || true)
+          HAS_ESP=$(echo "$CHANGED" | grep -c '^esp32/' || true)
+          HAS_AND=$(echo "$CHANGED" | grep -c '^android/' || true)
+
+          if [ "$HAS_API" -gt 0 ]; then
+            echo "::warning::Frozen api/ contract modified ($HAS_API file(s)) -- confirm both @Hamedmohammadi77 and @amir-hossein-khodaei approve."
+          fi
+          if [ "$HAS_ESP" -gt 0 ] && [ "$HAS_AND" -gt 0 ]; then
+            echo "::warning::PR modifies both esp32/ and android/ -- consider splitting into separate PRs to avoid merge conflicts."
+          fi
