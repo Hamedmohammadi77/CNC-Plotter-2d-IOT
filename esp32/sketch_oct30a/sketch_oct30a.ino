@@ -4,7 +4,7 @@
 #include "webpage.h"
 
 const char* ssid = "ESP32-CNC-Plotter";
-const char* password = "password123";
+const char* password = "";
 
 WebServer server(80);
 

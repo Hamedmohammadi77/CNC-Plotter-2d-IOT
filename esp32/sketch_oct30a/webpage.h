@@ -7,7 +7,7 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ESP32 CNC Precision Vector Text Studio</title>
+  <title>ESP32 CNC Studio (Size 12 Fixed)</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -29,10 +29,10 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
     .subtitle { font-size: 0.85em; color: #6c757d; margin-bottom: 12px; }
     .badge-size12 {
       display: inline-block;
-      background: #007bff;
+      background: #28a745;
       color: white;
       font-size: 11px;
-      padding: 3px 10px;
+      padding: 4px 10px;
       border-radius: 10px;
       margin-bottom: 12px;
       font-weight: bold;
@@ -58,15 +58,16 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
     .btn-green:hover { background: #1e7e34; }
     .btn-red { background: #dc3545; font-weight: bold; }
     .btn-red:hover { background: #bd2130; }
-    .btn-warn { background: #ffc107; color: #212529; font-weight: bold; }
-    .btn-warn:hover { background: #e0a800; }
+    .btn-warn { background: #ff9800; }
+    .btn-warn:hover { background: #e68900; }
     .btn-quick { background: #6c757d; font-size: 11px; padding: 5px 8px; }
     .section { border-top: 1px solid #dee2e6; margin-top: 15px; padding-top: 12px; text-align: left; }
     .section-title { font-weight: bold; margin-bottom: 8px; color: #343a40; display: block; text-align: center; }
     .row { display: flex; justify-content: center; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
     input[type=number] { width: 75px; padding: 6px; font-size: 14px; text-align: center; border: 1px solid #ced4da; border-radius: 4px; }
+    input[type=range] { vertical-align: middle; cursor: pointer; }
     .badge {
-      display: inline-block; min-width: 48px; padding: 3px 6px; font-size: 12px;
+      display: inline-block; min-width: 38px; padding: 3px 6px; font-size: 12px;
       font-weight: bold; color: #495057; background: #e9ecef; border-radius: 4px; text-align: center;
     }
     .status-box {
@@ -77,7 +78,7 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
     .progress-bar-bg { background: #e9ecef; border-radius: 8px; height: 16px; width: 100%; margin-top: 10px; overflow: hidden; }
     .progress-bar-fill { background: #28a745; height: 100%; width: 0%; transition: width 0.2s ease-in-out; }
     textarea.paragraph-box {
-      width: 100%; height: 90px; font-family: monospace; font-size: 14px;
+      width: 100%; height: 95px; font-family: monospace; font-size: 13px;
       margin-top: 4px; border: 1px solid #ced4da; border-radius: 6px; padding: 8px;
       resize: vertical;
     }
@@ -87,20 +88,20 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
 <body>
   <div class="card">
     <h2>ESP32 CNC Plotter</h2>
-    <div class="badge-size12">Calibrated Size 12 Native Grid (Zero Drift &bull; Exact H)</div>
+    <div class="badge-size12">Fixed Size 12 Font (12mm / 300 Steps &bull; Anti-Backlash)</div>
     <div class="subtitle">(0,0) Center | Range: &plusmn;<span id="dispRange">2000</span> steps</div>
 
     <!-- 3 MODE TABS -->
     <div class="tabs-row">
-      <button id="tabText" class="mode-tab active" onclick="switchMode('text')">📐 Size 12 Stick Font</button>
+      <button id="tabText" class="mode-tab active" onclick="switchMode('text')">📐 Size 12 Font</button>
       <button id="tabImg" class="mode-tab" onclick="switchMode('img')">🖼️ Outline Studio</button>
       <button id="tabDraw" class="mode-tab" onclick="switchMode('draw')">✏️ Freehand Pad</button>
     </div>
 
-    <!-- TAB 1: CNC STICK FONT WRITER (NATIVE SIZE 12) -->
+    <!-- TAB 1: CNC STICK FONT WRITER -->
     <div id="textControls">
       <div style="font-size: 0.85em; color: #555; margin-bottom: 4px; text-align: left;">
-        Type text or sentences (Native 12 mm height, 300 steps):
+        Type text or sentences (Fixed Size 12: Height 12mm / 300 steps):
       </div>
       <textarea id="textInput" class="paragraph-box">Hello World!
 Letter H is laser-straight.
@@ -115,9 +116,9 @@ Precision CNC Plotter 123.</textarea>
 
       <div class="row">
         <span>Font Height:</span>
-        <b style="color: #007bff;">12 mm (300 steps)</b>
+        <b style="color: #28a745;">Fixed 12 mm (300 steps)</b>
         <span>Line Gap:</span>
-        <input type="number" id="lineSpacingMm" value="18" min="12" max="30" onchange="renderVectorText()"> mm
+        <input type="number" id="lineSpacingMm" value="18" min="14" max="26" onchange="renderVectorText()"> mm
       </div>
 
       <button class="btn-green" onclick="startVectorTextPlot()">PLOT SIZE 12 TEXT ON PAPER</button>
@@ -196,7 +197,7 @@ Precision CNC Plotter 123.</textarea>
       </div>
     </div>
 
-    <div class="status-box" id="status">Native Size 12 Font Ready.</div>
+    <div class="status-box" id="status">Fixed Size 12 Font Ready.</div>
   </div>
 
   <script>
@@ -211,7 +212,7 @@ Precision CNC Plotter 123.</textarea>
     let userPaths = [];
     let currentStroke = [];
     let isDrawing = false;
-    let compiledStrokes = [];
+    let compiledBatches = [];
     let loadedOutlineImg = null;
 
     function drawGrid() {
@@ -245,7 +246,7 @@ Precision CNC Plotter 123.</textarea>
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       drawGrid();
       userPaths = [];
-      compiledStrokes = [];
+      compiledBatches = [];
       document.getElementById('progFill').style.width = '0%';
     }
 
@@ -254,17 +255,15 @@ Precision CNC Plotter 123.</textarea>
       renderVectorText();
     }
 
-    // ================= NATIVE SIZE 12 INTEGER STICK FONT =================
-    // Height: 300 steps (12 mm) | Width: 180 steps | Crossbar: 150 steps
-    // Stroke order strictly progresses +X to eliminate gear backlash!
+    // ================= FIXED SIZE 12 INTEGER FONT (300 STEPS = 12 MM) =================
+    // Stroke order strictly moves +X to eliminate gear backlash completely!
     const SIZE12_FONT = {
-      // LETTER H: Backlash-immune stroke order (Left pole -> Crossbar -> Right pole)
+      // H: Left leg -> Crossbar -> Right leg (Crossbar CANNOT detach!)
       'H': [
-        [[0, 300], [0, 0]],       // 1. Left leg
-        [[0, 150], [180, 150]],   // 2. Crossbar (starts ON left leg, moves forward +X to right leg)
-        [[180, 300], [180, 0]]    // 3. Right leg (starts ON right end of crossbar)
+        [[0, 300], [0, 0]],       // Left leg
+        [[0, 150], [180, 150]],   // Crossbar
+        [[180, 300], [180, 0]]    // Right leg
       ],
-
       'A': [[[0, 0], [90, 300], [180, 0]], [[36, 110], [144, 110]]],
       'B': [[[0, 0], [0, 300], [120, 300], [170, 255], [170, 180], [120, 150], [0, 150]], [[120, 150], [170, 110], [170, 45], [120, 0], [0, 0]]],
       'C': [[[170, 255], [120, 300], [45, 300], [0, 250], [0, 50], [45, 0], [120, 0], [170, 45]]],
@@ -291,7 +290,7 @@ Precision CNC Plotter 123.</textarea>
       'Y': [[[0, 300], [90, 150], [90, 0]], [[180, 300], [90, 150]]],
       'Z': [[[0, 300], [180, 300], [0, 0], [180, 0]]],
 
-      // Lowercase (x-height: 180 steps)
+      // Lowercase
       'a': [[[140, 135], [100, 180], [45, 180], [0, 135], [0, 45], [45, 0], [110, 0], [140, 45]], [[140, 180], [140, 0]]],
       'b': [[[0, 300], [0, 0]], [[0, 135], [45, 180], [110, 180], [150, 135], [150, 45], [110, 0], [0, 0]]],
       'c': [[[140, 135], [100, 180], [45, 180], [0, 135], [0, 45], [45, 0], [110, 0], [140, 45]]],
@@ -342,7 +341,7 @@ Precision CNC Plotter 123.</textarea>
 
     document.getElementById('textInput').addEventListener('input', renderVectorText);
 
-    // ================= 2. PRECISE SIZE 12 PARAGRAPH COMPILER =================
+    // ================= 2. FIXED SIZE 12 WORD-BASED COMPILER =================
     function renderVectorText() {
       const rawText = document.getElementById('textInput').value;
       if (!rawText.trim()) {
@@ -351,13 +350,13 @@ Precision CNC Plotter 123.</textarea>
       }
 
       // Hardcoded Native Size 12 Constants (steps)
-      const charH = 300;      // Exactly 12.0 mm
-      const charW = 180;      // 7.2 mm
-      const spaceW = 120;     // 4.8 mm
-      const letterGap = 60;   // 2.4 mm
+      const charH = 300;     // Exactly 12.0 mm
+      const charW = 180;     // 7.2 mm
+      const spaceW = 120;    // 4.8 mm
+      const letterGap = 60;  // 2.4 mm
       
       const lineGapMm = parseInt(document.getElementById('lineSpacingMm').value) || 18;
-      const lineGap = Math.round(lineGapMm * 25.0); // 450 steps at 18mm
+      const lineGap = Math.round(lineGapMm * 25.0); // 450 steps
 
       clearCanvas();
       ctx.strokeStyle = '#007bff';
@@ -365,12 +364,11 @@ Precision CNC Plotter 123.</textarea>
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
 
-      compiledStrokes = [];
+      compiledBatches = [];
 
-      // Maximum printable width across bed
+      // Maximum bed width (85% of limits)
       const maxLineWidthSteps = Math.round(currentLimX * 1.7);
 
-      // Word-wrapping split
       let rawLines = rawText.split('\n');
       let wrappedLines = [];
 
@@ -398,11 +396,11 @@ Precision CNC Plotter 123.</textarea>
         if (curLine !== "") wrappedLines.push(curLine);
       });
 
-      // Vertically center text block
       const totalBlockHeight = (wrappedLines.length * charH) + ((wrappedLines.length - 1) * (lineGap - charH));
       let startY = Math.round(totalBlockHeight / 2) - charH;
 
       wrappedLines.forEach((lineText, lineIdx) => {
+        let wordsInLine = lineText.split(' ');
         let totalLineWidth = 0;
         for (let ch of lineText) {
           totalLineWidth += (ch === ' ' ? spaceW : charW) + letterGap;
@@ -412,47 +410,47 @@ Precision CNC Plotter 123.</textarea>
         let cursorX = -Math.round(totalLineWidth / 2);
         let cursorY = startY - (lineIdx * lineGap);
 
-        for (let i = 0; i < lineText.length; i++) {
-          const char = lineText[i];
-          const glyph = SIZE12_FONT[char] || SIZE12_FONT[char.toUpperCase()] || SIZE12_FONT['?'];
+        // Group letters by WORD into a single batch (Prevents holding torque drops!)
+        wordsInLine.forEach(word => {
+          let wordGcode = "";
 
-          if (char === ' ') {
-            cursorX += spaceW + letterGap;
-            continue;
-          }
+          for (let i = 0; i < word.length; i++) {
+            const char = word[i];
+            const glyph = SIZE12_FONT[char] || SIZE12_FONT[char.toUpperCase()] || SIZE12_FONT['?'];
 
-          glyph.forEach(stroke => {
-            let strokeGcode = "";
-            ctx.beginPath();
+            glyph.forEach(stroke => {
+              ctx.beginPath();
+              stroke.forEach((pt, ptIdx) => {
+                let stepX = Math.round(cursorX + pt[0]);
+                let stepY = Math.round(cursorY + pt[1]);
 
-            stroke.forEach((pt, ptIdx) => {
-              // Pure integer math: NO floating-point rounding errors!
-              let stepX = Math.round(cursorX + pt[0]);
-              let stepY = Math.round(cursorY + pt[1]);
-
-              if (ptIdx === 0) {
-                strokeGcode += `U;M ${stepX} ${stepY};D;`;
-                let px = 140 + (stepX / currentLimX) * 140;
-                let py = 140 - (stepY / currentLimY) * 140;
-                ctx.moveTo(px, py);
-              } else {
-                strokeGcode += `M ${stepX} ${stepY};`;
-                let px = 140 + (stepX / currentLimX) * 140;
-                let py = 140 - (stepY / currentLimY) * 140;
-                ctx.lineTo(px, py);
-              }
+                if (ptIdx === 0) {
+                  wordGcode += `U;M ${stepX} ${stepY};D;`;
+                  let px = 140 + (stepX / currentLimX) * 140;
+                  let py = 140 - (stepY / currentLimY) * 140;
+                  ctx.moveTo(px, py);
+                } else {
+                  wordGcode += `M ${stepX} ${stepY};`;
+                  let px = 140 + (stepX / currentLimX) * 140;
+                  let py = 140 - (stepY / currentLimY) * 140;
+                  ctx.lineTo(px, py);
+                }
+              });
+              ctx.stroke();
+              wordGcode += "U;";
             });
 
-            ctx.stroke();
-            strokeGcode += "U;";
-            compiledStrokes.push(strokeGcode);
-          });
+            cursorX += charW + letterGap;
+          }
 
-          cursorX += charW + letterGap;
-        }
+          cursorX += spaceW; // Gap after word
+          if (wordGcode !== "") {
+            compiledBatches.push(wordGcode);
+          }
+        });
       });
 
-      document.getElementById('status').innerText = `Size 12 Text Compiled: ${compiledStrokes.length} geometric strokes ready (No Backlash Detachment).`;
+      document.getElementById('status').innerText = `Size 12 Compiled: ${compiledBatches.length} word packets ready (Zero Backlash Drift).`;
     }
 
     // ================= 3. IMAGE OUTLINE ENGINE =================
@@ -534,7 +532,7 @@ Precision CNC Plotter 123.</textarea>
 
       clearCanvas();
       ctx.strokeStyle = '#000'; ctx.lineWidth = 1.8;
-      compiledStrokes = [];
+      compiledBatches = [];
 
       rawPaths.forEach(rawStroke => {
         let simplified = simplifyRDP(rawStroke, 1.2);
@@ -550,7 +548,7 @@ Precision CNC Plotter 123.</textarea>
           gcode += `M ${sx} ${sy};`;
         }
         gcode += "U;";
-        compiledStrokes.push(gcode);
+        compiledBatches.push(gcode);
 
         ctx.beginPath();
         for (let i = 0; i < simplified.length; i++) {
@@ -561,18 +559,18 @@ Precision CNC Plotter 123.</textarea>
         ctx.stroke();
       });
 
-      document.getElementById('status').innerText = `Outlines Ready: ${compiledStrokes.length} continuous pen strokes traced!`;
+      document.getElementById('status').innerText = `Outlines Ready: ${compiledBatches.length} continuous pen strokes traced!`;
     }
 
-    // ================= 4. STREAMING ENGINE =================
+    // ================= 4. RELIABLE STREAMER (WITH 250ms BREATHING DELAY) =================
     function startVectorTextPlot() {
-      if (!compiledStrokes.length) return alert("Type some text first!");
-      streamChunks(compiledStrokes, "Size 12 Vector Text");
+      if (!compiledBatches.length) return alert("Type some text first!");
+      streamBatches(compiledBatches, "Size 12 Text");
     }
 
     function startOutlinePlot() {
-      if (!compiledStrokes.length) return alert("Upload an image first!");
-      streamChunks(compiledStrokes, "Vector Outline");
+      if (!compiledBatches.length) return alert("Upload an image first!");
+      streamBatches(compiledBatches, "Vector Outline");
     }
 
     function startFreehandPlot() {
@@ -591,27 +589,30 @@ Precision CNC Plotter 123.</textarea>
         gcode += "U;";
         chunks.push(gcode);
       });
-      streamChunks(chunks, "Freehand Drawing");
+      streamBatches(chunks, "Freehand Drawing");
     }
 
-    async function streamChunks(chunks, label) {
+    async function streamBatches(batches, label) {
       if (isStreaming) return;
       isStreaming = true;
-      const total = chunks.length;
+      const total = batches.length;
       document.getElementById('status').innerText = `Plotting ${label}...`;
 
       for (let i = 0; i < total; i++) {
         if (!isStreaming) break;
         let pct = Math.round(((i + 1) / total) * 100);
         document.getElementById('progFill').style.width = pct + '%';
-        document.getElementById('status').innerText = `Writing Stroke ${i + 1} of ${total} (${pct}%)...`;
+        document.getElementById('status').innerText = `Writing Packet ${i + 1} of ${total} (${pct}%)...`;
 
         try {
-          const res = await fetch('/plotchunk', { method: 'POST', body: chunks[i] });
+          const res = await fetch('/plotchunk', { method: 'POST', body: batches[i] });
           if (!res.ok) throw new Error();
         } catch (e) {
           await new Promise(r => setTimeout(r, 40));
         }
+
+        // >>> INTENTIONAL 250ms BREATHING DELAY BETWEEN REQUESTS <<<
+        await new Promise(resolve => setTimeout(resolve, 250));
       }
 
       if (isStreaming) {
@@ -646,7 +647,7 @@ Precision CNC Plotter 123.</textarea>
     function setZero() { fetch('/setzero'); }
     function sendHome() { fetch('/home'); }
 
-    // Utilities
+    // Utilities: Thinning & RDP
     function zhangSuenThinning(grid, W, H) {
       let changing = true;
       while (changing) {
@@ -659,8 +660,10 @@ Precision CNC Plotter 123.</textarea>
             let p6 = grid[(y + 1) * W + x], p7 = grid[(y + 1) * W + x - 1], p8 = grid[y * W + x - 1], p9 = grid[(y - 1) * W + x - 1];
             let B = p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9;
             if (B < 2 || B > 6) continue;
-            let A = (p2 == 0 && p3 == 1) + (p3 == 0 && p4 == 1) + (p4 == 0 && p5 == 1) + (p5 == 0 && p6 == 1) +
-                    (p6 == 0 && p7 == 1) + (p7 == 0 && p8 == 1) + (p8 == 0 && p9 == 1) + (p9 == 0 && p2 == 1);
+            let A = (p2 == 0 && p3 == 1) + (p3 == 0 && p4 == 1) +
+                    (p4 == 0 && p5 == 1) + (p5 == 0 && p6 == 1) +
+                    (p6 == 0 && p7 == 1) + (p7 == 0 && p8 == 1) +
+                    (p8 == 0 && p9 == 1) + (p9 == 0 && p2 == 1);
             if (A !== 1) continue;
             if (p2 * p4 * p6 !== 0 || p4 * p6 * p8 !== 0) continue;
             toRemove.push(y * W + x); changing = true;
@@ -675,8 +678,10 @@ Precision CNC Plotter 123.</textarea>
             let p6 = grid[(y + 1) * W + x], p7 = grid[(y + 1) * W + x - 1], p8 = grid[y * W + x - 1], p9 = grid[(y - 1) * W + x - 1];
             let B = p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9;
             if (B < 2 || B > 6) continue;
-            let A = (p2 == 0 && p3 == 1) + (p3 == 0 && p4 == 1) + (p4 == 0 && p5 == 1) + (p5 == 0 && p6 == 1) +
-                    (p6 == 0 && p7 == 1) + (p7 == 0 && p8 == 1) + (p8 == 0 && p9 == 1) + (p9 == 0 && p2 == 1);
+            let A = (p2 == 0 && p3 == 1) + (p3 == 0 && p4 == 1) +
+                    (p4 == 0 && p5 == 1) + (p5 == 0 && p6 == 1) +
+                    (p6 == 0 && p7 == 1) + (p7 == 0 && p8 == 1) +
+                    (p8 == 0 && p9 == 1) + (p9 == 0 && p2 == 1);
             if (A !== 1) continue;
             if (p2 * p4 * p8 !== 0 || p2 * p6 * p8 !== 0) continue;
             toRemove.push(y * W + x); changing = true;

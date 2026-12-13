@@ -41,6 +41,7 @@ void logBootBanner() {
 void serviceCore0Task(void* parameter) {
     (void)parameter;
     for (;;) {
+        
         plotter::gWifiManager.tick();
         plotter::gOfflineGallery.tickFeeder();
         plotter::gNetworkServer.tick();
