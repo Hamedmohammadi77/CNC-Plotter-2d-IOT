@@ -209,7 +209,6 @@ class PlotterSessionManager(
         }
         sessionJob?.cancel()
         sessionJob = null
-        scope.launch { transport.closeSession() }
     }
 
     private suspend fun handleUpstreamBytes(target: PlotterTarget, rawBytes: ByteArray) {

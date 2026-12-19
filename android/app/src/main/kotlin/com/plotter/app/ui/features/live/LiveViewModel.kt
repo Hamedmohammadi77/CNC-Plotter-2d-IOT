@@ -19,6 +19,9 @@ import com.plotter.transport.ConnectionStatus
 import com.plotter.transport.LiveStroke
 import com.plotter.transport.PlotterSessionManager
 import com.plotter.transport.StreamPhase
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +31,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Immutable
 data class LiveState(
@@ -66,7 +70,8 @@ sealed interface LiveAction {
 
 class LiveViewModel(
     private val session: PlotterSessionManager,
-    private val draftHolder: StudioDraftHolder
+    private val draftHolder: StudioDraftHolder,
+    private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
     private val _state = MutableStateFlow(LiveState())
     val state: StateFlow<LiveState> = _state.asStateFlow()
@@ -87,6 +92,7 @@ class LiveViewModel(
     val inkStrokes: StateFlow<List<LiveStroke>> = session.inkStrokes
 
     private var activeConfig: ConfigPayload = ConfigPayload.default()
+    private var overlayJob: Job? = null
 
     init {
         rebuildOverlay()
@@ -159,8 +165,15 @@ class LiveViewModel(
     }
 
     private fun rebuildOverlay() {
-        val job = StudioCompiler.compile(draftHolder.draft.value, activeConfig)
-        _state.update { it.copy(plannedDocument = job.document) }
+        val d = draftHolder.draft.value
+        val cfg = activeConfig
+        overlayJob?.cancel()
+        overlayJob = viewModelScope.launch {
+            val doc = withContext(computeDispatcher) {
+                StudioCompiler.compile(d, cfg).job.document
+            }
+            _state.update { it.copy(plannedDocument = doc) }
+        }
     }
 
     private fun sendSys(action: SystemAction, param: Int, label: String) {

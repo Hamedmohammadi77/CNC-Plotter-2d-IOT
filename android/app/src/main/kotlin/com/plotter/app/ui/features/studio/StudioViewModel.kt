@@ -3,10 +3,14 @@ package com.plotter.app.ui.features.studio
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.plotter.app.ui.features.library.SavedDesignDraft
+import com.plotter.app.ui.features.library.SavedDesignsStore
 import com.plotter.engine.AmFmSquigglePlugin
 import com.plotter.engine.BedTransform
 import com.plotter.engine.CalibrationSquarePattern
+import com.plotter.engine.CircuitTemplates
 import com.plotter.engine.CompiledPlotJob
+import com.plotter.engine.DocCompileOptions
 import com.plotter.engine.PaperPreset
 import com.plotter.engine.ParamValues
 import com.plotter.engine.PlotStats
@@ -20,6 +24,7 @@ import com.plotter.transport.PlotterSessionManager
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,6 +44,12 @@ data class StudioState(
     val imageLabel: String? = null,
     val isLoadingImage: Boolean = false,
     val freehandStrokes: List<List<Point2D>> = emptyList(),
+    val drawViewPreview: Boolean = false,
+    val docText: String = CircuitTemplates.rcLowPass.content,
+    val docViewMode: DocViewMode = DocViewMode.VECTOR,
+    val docOptions: DocCompileOptions = DocCompileOptions(),
+    val docPageIndex: Int = 0,
+    val docPageCount: Int = 1,
     val paperPreset: PaperPreset = PaperPreset.FULL_BED,
     val transform: BedTransform = BedTransform(),
     val enableAntiSmudge: Boolean = false,
@@ -47,7 +58,11 @@ data class StudioState(
     val clipMarginMm: Float = 2f,
     val enableRdp: Boolean = false,
     val rdpEpsilonMm: Float = 0.15f,
+    val enableAnamorphic: Boolean = false,
+    val enableMicroText: Boolean = false,
+    val phase4Expanded: Boolean = false,
     val dryRunMode: Boolean = false,
+    val isCompiling: Boolean = false,
     val previewDocument: VectorDocument? = null,
     val previewStats: PlotStats? = null,
     val banner: String? = null
@@ -62,6 +77,12 @@ sealed interface StudioAction {
     data class AddFreehandStroke(val points: List<Point2D>) : StudioAction
     data object UndoFreehandStroke : StudioAction
     data object ClearFreehand : StudioAction
+    data class SetDrawViewPreview(val preview: Boolean) : StudioAction
+    data class SetDocText(val text: String) : StudioAction
+    data class SetDocViewMode(val mode: DocViewMode) : StudioAction
+    data class SetDocOptions(val options: DocCompileOptions) : StudioAction
+    data class SetDocPage(val pageIndex: Int) : StudioAction
+    data class SelectDocTemplate(val template: CircuitTemplates.Template) : StudioAction
     data class SetPaperPreset(val preset: PaperPreset) : StudioAction
     data class SetTransform(val transform: BedTransform) : StudioAction
     data object ResetTransform : StudioAction
@@ -71,7 +92,11 @@ sealed interface StudioAction {
     data class SetClipMargin(val mm: Float) : StudioAction
     data class SetRdp(val enabled: Boolean) : StudioAction
     data class SetRdpEpsilon(val mm: Float) : StudioAction
+    data class SetAnamorphic(val enabled: Boolean) : StudioAction
+    data class SetMicroText(val enabled: Boolean) : StudioAction
+    data class SetPhase4Expanded(val expanded: Boolean) : StudioAction
     data class SetDryRun(val enabled: Boolean) : StudioAction
+    data class SaveToLibrary(val customTitle: String?) : StudioAction
     data object StartPlot : StudioAction
 }
 
@@ -79,6 +104,7 @@ class StudioViewModel(
     private val session: PlotterSessionManager,
     private val draftHolder: StudioDraftHolder,
     private val imageLoader: LuminanceImageLoader,
+    private val designsStore: SavedDesignsStore,
     private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
     private val _state = MutableStateFlow(StudioState())
@@ -87,9 +113,9 @@ class StudioViewModel(
     private var activeConfig: ConfigPayload = ConfigPayload.default()
     private var compiled: CompiledPlotJob? = null
     private var compileJob: Job? = null
+    private var lastPageCount: Int = 1
 
     init {
-        scheduleRebuild()
         viewModelScope.launch {
             session.state.collect { s ->
                 val cfg = s.configReport?.config
@@ -103,10 +129,11 @@ class StudioViewModel(
                         bedMaxYMm = activeConfig.maxTravelY / 100f
                     )
                 }
-                if (changed) scheduleRebuild()
+                if (changed) scheduleRebuild(debounceMs = 0L)
             }
         }
         viewModelScope.launch {
+            var first = true
             draftHolder.draft.collect { d ->
                 _state.update {
                     it.copy(
@@ -115,6 +142,9 @@ class StudioViewModel(
                         params = d.params,
                         imageLabel = d.imageLabel,
                         freehandStrokes = d.freehandStrokes,
+                        docText = d.docText,
+                        docOptions = d.docOptions,
+                        docPageIndex = d.docPageIndex,
                         paperPreset = d.paperPreset,
                         transform = d.transform,
                         enableAntiSmudge = d.enableAntiSmudge,
@@ -122,10 +152,13 @@ class StudioViewModel(
                         enableBedClip = d.enableBedClip,
                         clipMarginMm = d.clipMarginMm,
                         enableRdp = d.enableRdp,
-                        rdpEpsilonMm = d.rdpEpsilonMm
+                        rdpEpsilonMm = d.rdpEpsilonMm,
+                        enableAnamorphic = d.enableAnamorphic,
+                        enableMicroText = d.enableMicroText
                     )
                 }
-                scheduleRebuild()
+                scheduleRebuild(debounceMs = if (first) 0L else 100L)
+                first = false
             }
         }
     }
@@ -134,10 +167,9 @@ class StudioViewModel(
         when (action) {
             is StudioAction.SelectCategory -> draftHolder.update { cur ->
                 val nextPattern = when (action.category) {
-                    PluginCategory.IMAGE_CV -> AmFmSquigglePlugin.id
-                    PluginCategory.CALIBRATION -> CalibrationSquarePattern.id
-                    PluginCategory.GENERATIVE -> cur.patternId
-                    PluginCategory.TEXT -> cur.patternId
+                    PluginCategory.IMAGE_CV -> if (cur.patternId.startsWith("art_") || cur.patternId.startsWith("p4_")) cur.patternId else AmFmSquigglePlugin.id
+                    PluginCategory.CALIBRATION -> if (cur.patternId.startsWith("diag_")) cur.patternId else CalibrationSquarePattern.id
+                    else -> cur.patternId
                 }
                 val resetParams = action.category != cur.category &&
                     (action.category == PluginCategory.IMAGE_CV || action.category == PluginCategory.CALIBRATION)
@@ -156,17 +188,91 @@ class StudioViewModel(
                 if (it.freehandStrokes.isEmpty()) it else it.copy(freehandStrokes = it.freehandStrokes.dropLast(1))
             }
             StudioAction.ClearFreehand -> draftHolder.update { it.copy(freehandStrokes = emptyList()) }
+            is StudioAction.SetDrawViewPreview -> _state.update { it.copy(drawViewPreview = action.preview) }
+            is StudioAction.SetDocText -> draftHolder.update { it.copy(docText = action.text) }
+            is StudioAction.SetDocViewMode -> _state.update { it.copy(docViewMode = action.mode) }
+            is StudioAction.SetDocOptions -> draftHolder.update { it.copy(docOptions = action.options) }
+            is StudioAction.SetDocPage -> draftHolder.update { it.copy(docPageIndex = action.pageIndex.coerceAtLeast(0)) }
+            is StudioAction.SelectDocTemplate -> draftHolder.update {
+                it.copy(
+                    category = PluginCategory.TEXT,
+                    docText = action.template.content,
+                    docTitle = action.template.title,
+                    docPageIndex = 0
+                )
+            }
             is StudioAction.SetPaperPreset -> draftHolder.update { it.copy(paperPreset = action.preset) }
             is StudioAction.SetTransform -> draftHolder.update { it.copy(transform = action.transform) }
-            StudioAction.ResetTransform -> draftHolder.update { it.copy(paperPreset = PaperPreset.FULL_BED, transform = BedTransform()) }
+            StudioAction.ResetTransform -> draftHolder.update {
+                it.copy(
+                    paperPreset = PaperPreset.FULL_BED,
+                    transform = BedTransform(),
+                    enableAnamorphic = false,
+                    enableMicroText = false
+                )
+            }
             is StudioAction.SetAntiSmudge -> draftHolder.update { it.copy(enableAntiSmudge = action.enabled) }
             is StudioAction.SetAntiSmudgeBand -> draftHolder.update { it.copy(antiSmudgeBandMm = action.mm) }
             is StudioAction.SetBedClip -> draftHolder.update { it.copy(enableBedClip = action.enabled) }
             is StudioAction.SetClipMargin -> draftHolder.update { it.copy(clipMarginMm = action.mm) }
             is StudioAction.SetRdp -> draftHolder.update { it.copy(enableRdp = action.enabled) }
             is StudioAction.SetRdpEpsilon -> draftHolder.update { it.copy(rdpEpsilonMm = action.mm) }
+            is StudioAction.SetAnamorphic -> draftHolder.update { it.copy(enableAnamorphic = action.enabled) }
+            is StudioAction.SetMicroText -> draftHolder.update { it.copy(enableMicroText = action.enabled) }
+            is StudioAction.SetPhase4Expanded -> _state.update { it.copy(phase4Expanded = action.expanded) }
             is StudioAction.SetDryRun -> _state.update { it.copy(dryRunMode = action.enabled) }
+            is StudioAction.SaveToLibrary -> saveToPhoneLibrary(action.customTitle)
             StudioAction.StartPlot -> startPlot()
+        }
+    }
+
+    private fun saveToPhoneLibrary(customTitle: String?) {
+        val job = compiled ?: run {
+            _state.update { it.copy(banner = "Nothing compiled yet to save") }
+            return
+        }
+        val d = draftHolder.draft.value
+        val title = customTitle?.takeIf { it.isNotBlank() } ?: StudioCompiler.suggestedTitle(d)
+        val draftPayload = SavedDesignDraft(
+            categoryName = d.category.name,
+            patternId = d.patternId,
+            params = SavedDesignsStore.encodeParams(d.params),
+            paperPresetName = d.paperPreset.name,
+            scale = d.transform.scale,
+            offsetXMm = d.transform.offsetXMm,
+            offsetYMm = d.transform.offsetYMm,
+            rotationDeg = d.transform.rotationDeg,
+            enableAntiSmudge = d.enableAntiSmudge,
+            antiSmudgeBandMm = d.antiSmudgeBandMm,
+            enableBedClip = d.enableBedClip,
+            clipMarginMm = d.clipMarginMm,
+            enableRdp = d.enableRdp,
+            rdpEpsilonMm = d.rdpEpsilonMm,
+            enableAnamorphic = d.enableAnamorphic,
+            enableMicroText = d.enableMicroText,
+            docTitle = title,
+            docText = d.docText,
+            docPageIndex = d.docPageIndex,
+            docFontHeightMm = d.docOptions.fontHeightMm,
+            docLineSpacing = d.docOptions.lineSpacingFactor,
+            docMarginMm = d.docOptions.marginMm,
+            docSlant = d.docOptions.italicSlant,
+            docCursiveWobble = d.docOptions.cursiveWobble,
+            docBoldDoublePass = d.docOptions.boldDoublePass,
+            freehandStrokes = SavedDesignsStore.encodeFreehand(d.freehandStrokes)
+        )
+        viewModelScope.launch {
+            designsStore.save(
+                title = title,
+                category = d.category,
+                engineId = if (d.category == PluginCategory.TEXT) "text_circuit_doc" else d.patternId,
+                pageCount = lastPageCount,
+                packetCount = job.stats.motionPacketCount,
+                inkMm = job.stats.penDownDistanceMm,
+                document = job.document,
+                draftPayload = draftPayload
+            )
+            _state.update { it.copy(banner = "Saved \"$title\" to Phone Library") }
         }
     }
 
@@ -181,7 +287,6 @@ class StudioViewModel(
             draftHolder.update {
                 it.copy(
                     category = PluginCategory.IMAGE_CV,
-                    patternId = AmFmSquigglePlugin.id,
                     image = loaded.image,
                     imageLabel = loaded.displayName
                 )
@@ -190,16 +295,27 @@ class StudioViewModel(
         }
     }
 
-    private fun scheduleRebuild() {
+    private fun scheduleRebuild(debounceMs: Long) {
         val snapshotDraft = draftHolder.draft.value
         val snapshotCfg = activeConfig
         compileJob?.cancel()
         compileJob = viewModelScope.launch {
-            val job = withContext(computeDispatcher) {
+            _state.update { it.copy(isCompiling = true) }
+            if (debounceMs > 0L) delay(debounceMs)
+            val result = withContext(computeDispatcher) {
                 StudioCompiler.compile(snapshotDraft, snapshotCfg)
             }
-            compiled = job
-            _state.update { it.copy(previewDocument = job.document, previewStats = job.stats) }
+            compiled = result.job
+            lastPageCount = result.pageCount
+            _state.update {
+                it.copy(
+                    previewDocument = result.job.document,
+                    previewStats = result.job.stats,
+                    docPageCount = result.pageCount,
+                    docPageIndex = result.activePageIndex,
+                    isCompiling = false
+                )
+            }
         }
     }
 
@@ -212,6 +328,8 @@ class StudioViewModel(
         val dry = _state.value.dryRunMode
         session.clearInk()
         session.startStream(job.document.name, job.motions, dryRun = dry)
-        _state.update { it.copy(banner = if (dry) "Started DRY-RUN: ${job.document.name}" else "Streaming: ${job.document.name}") }
+        _state.update {
+            it.copy(banner = if (dry) "Started DRY-RUN: ${job.document.name}" else "Streaming: ${job.document.name}")
+        }
     }
 }

@@ -74,6 +74,7 @@ fun LiveRouteScreen(
                     toolheadProvider = { toolheadState.value },
                     inkStrokesProvider = { inkState.value }
                 )
+                Text("Pinch to zoom · 1-finger pan when zoomed · Double-tap to reset fit", style = MaterialTheme.typography.labelSmall, color = c.inkSecondary)
                 StreamBanner(state.streamPhase)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (state.systemState == SystemState.STREAMING) {

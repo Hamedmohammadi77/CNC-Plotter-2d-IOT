@@ -46,7 +46,8 @@ fun PanelCard(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
                 color = c.inkPrimary,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f, fill = false)
             )
             trailing()
         }

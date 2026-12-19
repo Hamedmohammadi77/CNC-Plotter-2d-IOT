@@ -86,26 +86,45 @@ object RdpSimplifyFilter : VectorFilterPlugin {
     }
 
     fun simplify(points: List<Point2D>, epsilon: Float): List<Point2D> {
-        if (points.size < 3) return points
-        var maxDist = 0f
-        var splitIndex = 0
-        val start = points.first()
-        val end = points.last()
+        val n = points.size
+        if (n < 3) return points
+        val keep = BooleanArray(n)
+        keep[0] = true
+        keep[n - 1] = true
 
-        for (i in 1 until points.lastIndex) {
-            val d = perpendicularDistance(points[i], start, end)
-            if (d > maxDist) {
-                maxDist = d
-                splitIndex = i
+        val stack = ArrayDeque<IntArray>()
+        stack.addLast(intArrayOf(0, n - 1))
+
+        while (stack.isNotEmpty()) {
+            val range = stack.removeLast()
+            val startIdx = range[0]
+            val endIdx = range[1]
+            if (endIdx - startIdx < 2) continue
+
+            val a = points[startIdx]
+            val b = points[endIdx]
+            var maxDist = -1f
+            var splitIdx = startIdx
+
+            for (i in startIdx + 1 until endIdx) {
+                val d = perpendicularDistance(points[i], a, b)
+                if (d > maxDist) {
+                    maxDist = d
+                    splitIdx = i
+                }
+            }
+            if (maxDist > epsilon && splitIdx > startIdx && splitIdx < endIdx) {
+                keep[splitIdx] = true
+                stack.addLast(intArrayOf(startIdx, splitIdx))
+                stack.addLast(intArrayOf(splitIdx, endIdx))
             }
         }
-        return if (maxDist > epsilon) {
-            val left = simplify(points.subList(0, splitIndex + 1), epsilon)
-            val right = simplify(points.subList(splitIndex, points.size), epsilon)
-            left.dropLast(1) + right
-        } else {
-            listOf(start, end)
+
+        val out = ArrayList<Point2D>(n / 2 + 2)
+        for (i in 0 until n) {
+            if (keep[i]) out.add(points[i])
         }
+        return out
     }
 
     private fun perpendicularDistance(p: Point2D, a: Point2D, b: Point2D): Float {
