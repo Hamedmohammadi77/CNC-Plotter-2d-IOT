@@ -32,6 +32,7 @@ Thumbs.db
 .env
 *.local
 **/bin/
-test-artifacts-main/
 simulator/.vite/
 CNC-Plotter-2d-IOT_context.txt
+test-artifacts-main/*
+!test-artifacts-main/verify-all.ps1

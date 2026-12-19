@@ -1,18 +1,12 @@
 # Android Application (`android/`)
 
-4-module Kotlin/Compose client for `CNC-Plotter-2d-IOT` (frozen `api/` v1.1, zero in-app simulator).
+4-module Kotlin/Compose client (`v1.0.0`) for `CNC-Plotter-2d-IOT` (frozen `api/` v1.1, zero cloud, zero in-app simulator).
 
 ## Modules
-- `:core-protocol` — v1.1 binary codec, CRC-8, HMAC-SHA256, QR `PLT1`, `.plt` (pure JVM).
-- `:core-engine` — plugin generators (`PluginCategory`), JTS filters, `VectorPipeline` (pure JVM).
-- `:core-transport` — `OkHttpPlotterTransport`, Wi-Fi socket binder, mDNS, `LiveInkTracker`, `PlotterSessionManager`.
-- `:app` — M3 Compose UI, Koin `4.2.2`, 5-slot bottom bar (center `Home`) + `ModalNavigationDrawer`.
-
-## Docs
-- [`docs/ARCHITECTURE_V2.md`](docs/ARCHITECTURE_V2.md) — module map, navigation, MVP fixes, extension guide.
-- [`docs/05_MATH_ALGORITHMS.md`](docs/05_MATH_ALGORITHMS.md) — generative art & kinematics reference.
-- [`docs/06_ADVANCED_ENGINES_AND_EXTENSIONS.md`](docs/06_ADVANCED_ENGINES_AND_EXTENSIONS.md) — Phase 4+ art engines.
-- [`../api/PROTOCOL_SPEC.md`](../api/PROTOCOL_SPEC.md) — canonical frozen v1.1 wire contract.
+- `:core-protocol` — frozen v1.1 LE binary codec, CRC-8, HMAC-SHA256, `PLT1` QR, `.plt` (pure JVM).
+- `:core-engine` — pure-JVM plugins: `Calibration`, Nyquist-safe `AM/FM Squiggle`, `TSP Single-Line (2-Opt)`, `FDoG Contour`, Phase 4 Lab (`FMM`, `Hedcut`, `String Art`, `Flow Field`, `Darkest Sketch`, `Anamorphic`, `Micro-Text`), `HersheyStrokeFont`, `LatexMathEngine`, `SvgVectorParser`, `DocumentVectorEngine` (Markdown/HTML/LaTeX/SVG circuit sheets), `BedTransform`, `AntiSmudgeSortFilter`, JTS `BedClip`, `RDP`.
+- `:core-transport` — `OkHttpPlotterTransport`, Wi-Fi socket binder (bypasses VPN/cellular), mDNS, throttled `LiveInkTracker`, `PlotterSessionManager`.
+- `:app` — Atelier v3 Light/Dark `C1` M3 Compose UI (`Haze 1.7.3`), Koin `4.2.2` Classic DSL, Circuit Doc Studio (`Edit | Rich Preview | Vector Plot`), file-backed `filesDir/saved_designs/` thumbnail library, pan/zoom `DigitalTwinCanvas`, offline CameraX + ZXing-C++ QR scanner.
 
 ## Verify
 ```powershell

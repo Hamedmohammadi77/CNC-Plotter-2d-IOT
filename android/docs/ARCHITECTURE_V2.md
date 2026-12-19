@@ -4,21 +4,16 @@ Zero in-app simulator. Single transport path (`OkHttpPlotterTransport`) works id
 
 ## Modules (4)
 - `:core-protocol` — frozen v1.1 codecs, CRC-8, HMAC, `.plt`, QR (pure JVM).
-- `:core-engine` — plugin contracts (`PluginCategory`), generators, JTS filters, `VectorPipeline` (pure JVM).
-- `:core-transport` — `OkHttpPlotterTransport`, Wi-Fi binder, mDNS, `LiveInkTracker`, `PlotterSessionManager`.
-- `:app` — M3 Compose UI, Koin `4.2.2` Classic DSL, type-safe Navigation.
+- `:core-engine` — plugin contracts (`PluginCategory`), calibration/art/circuit-doc engines, JTS filters, `VectorPipeline` (pure JVM).
+- `:core-transport` — `OkHttpPlotterTransport`, Wi-Fi binder, mDNS, throttled `LiveInkTracker`, `PlotterSessionManager`.
+- `:app` — Atelier v3 M3 Compose UI, Koin `4.2.2` Classic DSL, type-safe Navigation.
 
 ## Navigation
-- **5-slot Bottom Bar:** `Studio` | `Live` | **`[Home]`** (center elevated) | `Library` | `Device`.
-- **Side Drawer (`ModalNavigationDrawer`):** `Calibration & Config`, `Diagnostics & Wire`, `Wi-Fi Provisioning`, `Connection Guide`.
-- **Slim TopAppBar:** Drawer menu + title + status dot + conditional `CLEAR` / `STOP`.
-
-## Key Fixes vs MVP
-1. Removed `:core-simulator` / `SimulatorLabPanel` / `VirtualStroke`; ink reconstructed client-side via `LiveInkTracker` from 20 Hz telemetry.
-2. `WifiSetupViewModel` validates UTF-8 SSID (`<33B`) and password (`<65B`) before `putCString`.
-3. `QrScannerDialog` re-checks `CAMERA` permission on `ON_RESUME` and uses `safeDrawingPadding()`.
-4. `LibraryViewModel` compiles the active `StudioDraftHolder` (params + filters included).
+- **5-slot Bottom Bar:** `Studio` | `Live` | **`[Home]`** (center brass medallion) | `Library` | `Device`.
+- **Side Drawer (`ModalNavigationDrawer`):** `Calibration & Config`, `Diagnostics & Wire`, `Wi-Fi Provisioning`, `Connection Guide`, `System | Light | Dark` appearance switch.
+- **Slim TopAppBar:** Staggered brass menu + title + status dot + conditional `CLEAR` / `STOP`.
 
 ## Adding Extensions
-- **New art engine:** implement `VectorGeneratorPlugin` (`category = GENERATIVE | IMAGE_CV | TEXT`) and register in `DiagnosticPatternRegistry.generators`.
+- **New image engine:** implement `ImageVectorPlugin` (`category = IMAGE_CV`) and register in `DiagnosticPatternRegistry.imageGenerators` or `phase4Generators` (and keep `generators` / `filters` untouched for calibration/core parity).
+- **New filter:** implement `VectorFilterPlugin` and register in `DiagnosticPatternRegistry.allFilters`.
 - **New screen/tool:** add folder under `ui/features/<name>/`, `@Serializable` route in `AppRoutes.kt`, register `viewModel {}` in `AppModules.kt`, add entry to `DrawerToolEntries`.

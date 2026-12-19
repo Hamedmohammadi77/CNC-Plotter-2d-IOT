@@ -1,6 +1,7 @@
 # Redesign Phase Plan (Status)
 
-- [x] **Phase 1 — `simulator/`:** All-TS Node + React/Vite ESP32-S3 v1.1 endpoint (`:8080`) + monitor (`:8081` / `:5173`), disk-backed `.plt`, live `PLT1` QR, keypad, faults, `GET /api/goto`, `bounds_x`/`bounds_y` parity, `Content-Length`/`Connection: close`, dynamic Hotspot IP ranking.
-- [x] **Phase 2 — `android/` UX & Extensibility:** Removed `:core-simulator`, added `LiveInkTracker`, `ModalNavigationDrawer` + 5-slot center-`Home` bottom bar, `VectorPipeline`, `StudioDraftHolder`, UTF-8 Wi-Fi validation, `ON_RESUME` QR perm refresh, `ToggleRow` a11y, pen-safe first `RAPID_MOVE`.
-- [x] **Phase 3 — Cleanup & PR:** Verified on SM-G990E (7/7 self-test, 0 PID errors) & Vitest (6/6), removed `E:\plotter-sim` worktree & `feat/windows-simulator`, gitignored `**/bin/`, opened PR #5, wrote `android/docs/HANDOFF.md`.
-- [ ] **Phase 4 — Milestone 2:** See `android/docs/HANDOFF.md` (`PickVisualMedia`, Squiggle/TSP/FDoG/FMM/Cursive, `LiveInkTracker` throttling, category tabs, physical ESP32-S3 smoke test).
+- [x] **Phase 1 — `simulator/`:** All-TS Node + React/Vite ESP32-S3 v1.1 endpoint (`:8080`) + monitor (`:8081` / `:5173`), disk-backed `.plt`, live `PLT1` QR, keypad, faults, `GET /api/goto`, `bounds_x`/`bounds_y` parity, dynamic Hotspot IP ranking.
+- [x] **Phase 2 — `android/` UX & Atelier v3 (PR #5, #6):** Removed `:core-simulator`, Atelier v3 glass theme, `CradledGlassDock`, human-unit calibration, UTF-8 Wi-Fi validation, `ON_RESUME` QR perm refresh.
+- [x] **Phase 3 — Slice 2 & 3 Android (PR #7, #8):** `LiveInkTracker` throttling, `PickVisualMedia` w/ EXIF fix, Nyquist-safe `AM/FM Squiggle`, `TSP 2-Opt`, `FDoG`, Phase 4 Lab, Circuit Doc Studio (Markdown/HTML/LaTeX/SVG), `SavedDesignsStore`, pan/zoom `DigitalTwinCanvas`.
+- [x] **Phase 4 — Interactive 3D Twin & Release `v1.0.0` (PR #9, #10):** Real-world Three.js gantry + rotary Z pen arm + separated ST7735 `display/` module + draggable HW-504 joystick + clickable 4x4 keypad, brand icons/logos, `test-artifacts-main/verify-all.ps1`, `ci-simulator.yml`.
+- [ ] **Hardware Validation (Open):** `FULL` profile QR camera scan on phone and physical ESP32-S3 (`core` & `full`) bench run; share `api/`/`esp32/` drift notes with firmware owner.

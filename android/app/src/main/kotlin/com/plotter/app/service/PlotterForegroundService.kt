@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import com.plotter.app.MainActivity
+import com.plotter.app.R
 import com.plotter.protocol.SystemAction
 import com.plotter.transport.PlotterSessionManager
 import com.plotter.transport.StreamPhase
@@ -118,7 +119,7 @@ class PlotterForegroundService : Service() {
         val estopIntent = serviceActionIntent(ACTION_ESTOP, 1)
 
         val builder = Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_edit)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentIntent(openIntent)
             .setOngoing(true)
 

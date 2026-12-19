@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.65"
+        android:scaleY="0.65"
+        android:translateX="21.5"
+        android:translateY="21.5">
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M48,66.8 C44.24,67.36 40.16,64.64 39.6,60 C39.04,55.36 42.48,50.56 48,50 C53.52,49.44 59.04,53.59 59.6,60 C60.16,66.41 55.29,72.64 48,73.2 C40.71,73.76 33.76,68.17 33.2,60 C32.64,51.83 38.94,44.16 48,43.6 C57.06,43.04 65.44,50.06 66,60 C66.56,69.94 58.82,79.04 48,79.6 C37.18,80.16 27.36,71.71 26.8,60 C26.24,48.29 35.41,37.76 48,37.2 C60.59,36.64 71.84,46.52 72.4,60 C72.96,73.48 62.36,85.44 48,86"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="butt"
+            android:strokeWidth="3.2" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M14.5,15.5 L20.4,11.6 Q22.5,10.2 22.5,12.6 L22.5,84.8 Q22.5,87.5 20.0,86.7 L16.2,85.6 Q14.5,85.1 14.5,83.2 Z M17.2,16.1 L19.8,14.5 L19.8,20.8 L17.2,20.8 Z M17.2,32.2 L19.8,32.2 L19.8,81.8 L17.2,81.8 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M10.4,22 L87.6,22 Q90,22 90,24.4 L90,27.6 Q90,30 87.6,30 L10.4,30 Q8,30 8,27.6 L8,24.4 Q8,22 10.4,22 Z M12.2,24.7 L40.2,24.7 L40.2,27.3 L12.2,27.3 Z M56.2,24.7 L85.8,24.7 L85.8,27.3 L56.2,27.3 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M44.6,10.8 L51.4,10.8 L51.4,17.4 L44.6,17.4 Z M41.7,19.0 L54.3,19.0 L54.3,35.2 L41.7,35.2 Z M43.8,36.6 L52.2,36.6 L50.0,42.0 L46.0,42.0 Z M47.15,43.3 L48.85,43.3 L48.4,52.4 L47.6,52.4 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M44.2,60a3.8,3.8 0 1,0 7.6,0a3.8,3.8 0 1,0 -7.6,0" />
+    </group>
+</vector>
