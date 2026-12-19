@@ -55,6 +55,9 @@ fun LibraryRouteScreen(
                 Button(onClick = viewModel::uploadStudioDraft, enabled = idle && state.isFilenameValid, modifier = Modifier.fillMaxWidth()) {
                     Text("Compile & Upload Active Design")
                 }
+                if (state.systemState != SystemState.IDLE) {
+                    Text("Wait for IDLE (currently ${state.systemState.name}) to upload, run, or delete.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+                }
                 state.banner?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
             }
         }

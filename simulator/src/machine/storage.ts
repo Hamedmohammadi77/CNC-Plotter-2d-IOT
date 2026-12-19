@@ -8,8 +8,8 @@ export interface StoredPltEntry {
   name: string;
   size: number;
   packets: number;
-  boundsX: number;
-  boundsY: number;
+  bounds_x: number;
+  bounds_y: number;
 }
 
 interface StoredFile {
@@ -43,8 +43,8 @@ export class VirtualStorage {
         name: f.name,
         size: f.bytes.length,
         packets: h.packetCount,
-        boundsX: h.boundsX,
-        boundsY: h.boundsY
+        bounds_x: h.boundsX,
+        bounds_y: h.boundsY
       };
     });
   }

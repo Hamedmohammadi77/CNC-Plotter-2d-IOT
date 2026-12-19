@@ -188,7 +188,8 @@ class OkHttpPlotterTransport(
     }
 
     private suspend fun executeRaw(request: Request): RawHttp = withContext(ioDispatcher) {
-        val call = resolveClient().newCall(request)
+        val req = request.newBuilder().header("Connection", "close").build()
+        val call = resolveClient().newCall(req)
         suspendCancellableCoroutine { cont ->
             cont.invokeOnCancellation { call.cancel() }
             call.enqueue(

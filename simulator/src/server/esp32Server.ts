@@ -13,6 +13,8 @@ const MAX_BODY = 1_048_576;
 function sendJson(res: http.ServerResponse, status: number, body: string): void {
   res.writeHead(status, {
     'Content-Type': 'application/json',
+    'Content-Length': String(Buffer.byteLength(body)),
+    'Connection': 'close',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'Content-Type, X-Plotter-Auth',
     'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS'
@@ -43,7 +45,7 @@ export function startSimulator(): void {
   mkdirSync(pltDir, { recursive: true });
   const lanIps = listLanIpv4s();
   const initialIp = lanIps[0] ?? '127.0.0.1';
-  const hostChoices = Array.from(new Set([...lanIps, '10.0.2.2', '127.0.0.1']));
+  const getHosts = () => Array.from(new Set([...listLanIpv4s(), '10.0.2.2', '127.0.0.1']));
 
   let monitor!: MonitorHub;
   const machine = new VirtualEsp32Machine(defaultSettings(initialIp), (dir, msgType, summary, raw, crcValid) => {
@@ -71,7 +73,7 @@ export function startSimulator(): void {
   monitor = new MonitorHub(
     8081,
     machine,
-    () => hostChoices,
+    getHosts,
     (cmd) => {
       switch (cmd.cmd) {
         case 'setSpeed': monitor.setSpeed(cmd.speed); break;

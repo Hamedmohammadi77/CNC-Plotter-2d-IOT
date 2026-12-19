@@ -12,7 +12,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -21,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.plotter.app.ui.components.PanelCard
+import com.plotter.app.ui.components.ToggleRow
 import com.plotter.protocol.WifiMode
 import org.koin.androidx.compose.koinViewModel
 
@@ -61,14 +61,8 @@ fun WifiSetupRouteScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Persist to NVS", style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = state.persistNvs, onCheckedChange = viewModel::setPersistNvs)
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Reconnect Now", style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = state.reconnectNow, onCheckedChange = viewModel::setReconnectNow)
-                }
+                ToggleRow("Persist to NVS", state.persistNvs, viewModel::setPersistNvs)
+                ToggleRow("Reconnect Now", state.reconnectNow, viewModel::setReconnectNow)
                 Button(onClick = viewModel::send, enabled = state.ssidError == null && state.passwordError == null, modifier = Modifier.fillMaxWidth()) {
                     Text("Apply Wi-Fi Config")
                 }

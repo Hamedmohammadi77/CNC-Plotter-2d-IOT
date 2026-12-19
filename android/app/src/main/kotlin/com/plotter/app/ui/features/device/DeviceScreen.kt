@@ -60,7 +60,7 @@ fun DeviceRouteScreen(
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = viewModel::fillSoftAp, modifier = Modifier.weight(1f)) { Text("SoftAP") }
-                    OutlinedButton(onClick = viewModel::fillEmulator, modifier = Modifier.weight(1f)) { Text("Sim 10.0.2.2") }
+                    OutlinedButton(onClick = viewModel::fillEmulator, modifier = Modifier.weight(1f)) { Text("Emulator") }
                     OutlinedButton(onClick = viewModel::openQr, modifier = Modifier.weight(1f)) {
                         Icon(Icons.Default.QrCodeScanner, contentDescription = "Scan QR")
                         Text(" QR")

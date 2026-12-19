@@ -51,7 +51,10 @@ describe('VirtualEsp32Machine parity', () => {
     expect(frame.ok).toBe(true);
     if (!frame.ok) return;
     expect(m.httpUploadFile('job.plt', encodePlt([frame.frame], 500, 500)).res.status).toBe(200);
-    expect(JSON.parse(m.httpListFiles().body).length).toBe(1);
+    const files = JSON.parse(m.httpListFiles().body);
+    expect(files.length).toBe(1);
+    expect(files[0].bounds_x).toBe(500);
+    expect(files[0].bounds_y).toBe(500);
     expect(m.httpRunFile('job.plt').status).toBe(200);
     expect(m.motion.state).toBe(SystemState.STREAMING);
     expect(m.httpDeleteFile('job.plt').res.status).toBe(409);

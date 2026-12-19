@@ -16,7 +16,7 @@ body { margin: 0; background: var(--bg); color: var(--text); }
 .app { padding: 14px; display: flex; flex-direction: column; gap: 12px; max-width: 1480px; margin: 0 auto; }
 .topbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
 .title { font-size: 18px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
-.grid { display: grid; grid-template-columns: 1.35fr 320px 1fr; gap: 12px; align-items: start; }
+.grid { display: grid; grid-template-columns: minmax(0, 1.15fr) 290px minmax(0, 1fr); gap: 12px; align-items: start; }
 @media (max-width: 1120px) { .grid { grid-template-columns: 1fr; } }
 .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .card h3 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
@@ -43,5 +43,5 @@ body { margin: 0; background: var(--bg); color: var(--text); }
 .wire-list { max-height: 360px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
 .wire-item { background: #090e1a; border: 1px solid #1e293b; border-radius: 6px; padding: 6px; }
 .wire-item.bad { border-color: var(--err); }
-.canvas-wrap { width: 100%; aspect-ratio: 1; background: #050a14; border-radius: 8px; overflow: hidden; border: 1px solid #1e293b; }
+.canvas-wrap { width: 100%; max-width: 56vh; aspect-ratio: 1; margin: 0 auto; background: #050a14; border-radius: 8px; overflow: hidden; border: 1px solid #1e293b; }
 select { background: #0f172a; color: var(--text); border: 1px solid #334155; border-radius: 6px; padding: 4px 6px; font-size: 12px; }

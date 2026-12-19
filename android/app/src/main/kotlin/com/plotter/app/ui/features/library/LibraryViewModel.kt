@@ -38,6 +38,8 @@ class LibraryViewModel(
     private val _state = MutableStateFlow(LibraryState())
     val state: StateFlow<LibraryState> = _state.asStateFlow()
     private var activeConfig: ConfigPayload = ConfigPayload.default()
+    private var customFilename = false
+    private var lastPatternId = ""
 
     init {
         viewModelScope.launch {
@@ -54,12 +56,18 @@ class LibraryViewModel(
         viewModelScope.launch {
             draftHolder.draft.collect { d ->
                 val name = DiagnosticPatternRegistry.generatorById(d.patternId)?.displayName ?: d.patternId
+                val patternChanged = d.patternId != lastPatternId
+                if (patternChanged) {
+                    lastPatternId = d.patternId
+                    customFilename = false
+                }
                 val suggested = "${d.patternId}.plt"
-                _state.update {
-                    it.copy(
+                _state.update { cur ->
+                    val nextFile = if (patternChanged && !customFilename) suggested else cur.uploadFilename
+                    cur.copy(
                         activePatternLabel = name,
-                        uploadFilename = suggested,
-                        isFilenameValid = PltFileCodec.isValidFilename(suggested)
+                        uploadFilename = nextFile,
+                        isFilenameValid = PltFileCodec.isValidFilename(nextFile)
                     )
                 }
             }
@@ -67,6 +75,7 @@ class LibraryViewModel(
     }
 
     fun setFilename(name: String) {
+        customFilename = true
         _state.update { it.copy(uploadFilename = name, isFilenameValid = PltFileCodec.isValidFilename(name)) }
     }
 
@@ -91,6 +100,10 @@ class LibraryViewModel(
         val plugin = DiagnosticPatternRegistry.generatorById(d.patternId)
             ?: DiagnosticPatternRegistry.generators.first()
         val job = VectorPipeline.compile(plugin, d.params, activeConfig, d.enableBedClip, d.clipMarginMm, d.enableRdp, d.rdpEpsilonMm)
+        if (job.motions.isEmpty()) {
+            _state.update { it.copy(banner = "Nothing to upload (pattern clipped empty)") }
+            return
+        }
         val bytes = VectorCompiler.toPltBytes(job)
         _state.update { it.copy(isBusy = true, banner = "Uploading $filename (${bytes.size}B)...") }
         viewModelScope.launch {

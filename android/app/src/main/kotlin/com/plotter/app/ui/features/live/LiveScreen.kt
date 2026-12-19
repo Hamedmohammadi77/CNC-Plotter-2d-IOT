@@ -15,6 +15,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -89,7 +91,7 @@ fun LiveRouteScreen(
                     Text("Delay: ${state.jogDelayUs} us", style = MaterialTheme.typography.labelMedium)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Bypass Limits", style = MaterialTheme.typography.labelSmall)
-                        Switch(checked = state.bypassSoftLimits, onCheckedChange = { viewModel.onAction(LiveAction.SetBypassLimits(it)) })
+                        Switch(checked = state.bypassSoftLimits, onCheckedChange = { viewModel.onAction(LiveAction.SetBypassLimits(it)) }, modifier = Modifier.semantics { contentDescription = "Bypass Limits" })
                     }
                 }
                 Slider(

@@ -223,6 +223,22 @@ fun PlotterAppShell(
                     .consumeWindowInsets(innerPadding)
                     .imePadding()
             ) {
+                if (faulted) {
+                    Surface(color = MaterialTheme.colorScheme.error.copy(alpha = 0.16f), modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Fault: ${if (shell.systemState == SystemState.ESTOP_LATCH) "ESTOP_LATCH" else shell.errorCode.name}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            Text("Tap CLEAR to reset", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
                 if (shell.canRecoverJob) {
                     Surface(color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f), modifier = Modifier.fillMaxWidth()) {
                         Row(

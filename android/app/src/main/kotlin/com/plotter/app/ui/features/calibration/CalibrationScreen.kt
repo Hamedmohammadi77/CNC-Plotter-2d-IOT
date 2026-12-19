@@ -13,15 +13,14 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.plotter.app.ui.components.PanelCard
+import com.plotter.app.ui.components.ToggleRow
 import com.plotter.protocol.AxisInvertMask
 import com.plotter.protocol.BacklashMode
 import org.koin.androidx.compose.koinViewModel
@@ -76,9 +75,18 @@ fun CalibrationRouteScreen(
                     OutlinedTextField(value = state.backlashY, onValueChange = { v -> viewModel.update { it.copy(backlashY = v.filter(Char::isDigit)) } }, label = { Text("BL Y") }, singleLine = true, modifier = Modifier.weight(1f))
                     OutlinedTextField(value = state.drawUs, onValueChange = { v -> viewModel.update { it.copy(drawUs = v.filter(Char::isDigit)) } }, label = { Text("Draw us") }, singleLine = true, modifier = Modifier.weight(1f))
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Persist to NVS", style = MaterialTheme.typography.bodySmall)
-                    Switch(checked = state.persistNvs, onCheckedChange = viewModel::setPersistNvs)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = state.maxX, onValueChange = { v -> viewModel.update { it.copy(maxX = v.filter(Char::isDigit)) } }, label = { Text("Max X") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = state.maxY, onValueChange = { v -> viewModel.update { it.copy(maxY = v.filter(Char::isDigit)) } }, label = { Text("Max Y") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = state.rapidUs, onValueChange = { v -> viewModel.update { it.copy(rapidUs = v.filter(Char::isDigit)) } }, label = { Text("Rapid us") }, singleLine = true, modifier = Modifier.weight(1f))
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = state.zUp, onValueChange = { v -> viewModel.update { it.copy(zUp = v.filter { c -> c.isDigit() || c == '-' }) } }, label = { Text("Z Up (.01mm)") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = state.zDown, onValueChange = { v -> viewModel.update { it.copy(zDown = v.filter { c -> c.isDigit() || c == '-' }) } }, label = { Text("Z Dn (.01mm)") }, singleLine = true, modifier = Modifier.weight(1f))
+                }
+                ToggleRow("Persist to NVS", state.persistNvs, viewModel::setPersistNvs)
+                if (state.connected && !state.canEdit) {
+                    Text("Pause or finish active job before pushing config.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = viewModel::refresh, enabled = state.connected, modifier = Modifier.weight(1f)) { Text("Read") }

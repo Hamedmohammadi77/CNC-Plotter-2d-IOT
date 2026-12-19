@@ -2,8 +2,8 @@ export interface StoredPltEntry {
   name: string;
   size: number;
   packets: number;
-  boundsX: number;
-  boundsY: number;
+  bounds_x: number;
+  bounds_y: number;
 }
 
 export interface StrokeRecord {

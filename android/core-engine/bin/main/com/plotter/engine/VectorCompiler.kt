@@ -88,14 +88,15 @@ object VectorCompiler {
             val startXMm = startX / 100f
             val startYMm = startY / 100f
 
+            val liftFirst = motions.isEmpty()
             motions.add(
                 MotionPayload(
                     seqId = seqId++,
                     cmd = MotionCmd.RAPID_MOVE,
-                    flags = 0,
+                    flags = if (liftFirst) MotionFlags.Z_FIRST else 0,
                     targetX = startX,
                     targetY = startY,
-                    targetZ = ProtocolContract.COORD_UNCHANGED,
+                    targetZ = if (liftFirst) ProtocolContract.Z_USE_DEFAULT else ProtocolContract.COORD_UNCHANGED,
                     stepDelayUs = 0
                 )
             )
