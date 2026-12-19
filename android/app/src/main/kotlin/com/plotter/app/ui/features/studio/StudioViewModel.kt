@@ -60,6 +60,8 @@ data class StudioState(
     val rdpEpsilonMm: Float = 0.15f,
     val enableAnamorphic: Boolean = false,
     val enableMicroText: Boolean = false,
+    val anamorphicParams: ParamValues = ParamValues(),
+    val microTextParams: ParamValues = ParamValues(),
     val phase4Expanded: Boolean = false,
     val dryRunMode: Boolean = false,
     val isCompiling: Boolean = false,
@@ -94,6 +96,8 @@ sealed interface StudioAction {
     data class SetRdpEpsilon(val mm: Float) : StudioAction
     data class SetAnamorphic(val enabled: Boolean) : StudioAction
     data class SetMicroText(val enabled: Boolean) : StudioAction
+    data class UpdateAnamorphicParam(val key: String, val value: Any) : StudioAction
+    data class UpdateMicroTextParam(val key: String, val value: Any) : StudioAction
     data class SetPhase4Expanded(val expanded: Boolean) : StudioAction
     data class SetDryRun(val enabled: Boolean) : StudioAction
     data class SaveToLibrary(val customTitle: String?) : StudioAction
@@ -154,7 +158,9 @@ class StudioViewModel(
                         enableRdp = d.enableRdp,
                         rdpEpsilonMm = d.rdpEpsilonMm,
                         enableAnamorphic = d.enableAnamorphic,
-                        enableMicroText = d.enableMicroText
+                        enableMicroText = d.enableMicroText,
+                        anamorphicParams = d.anamorphicParams,
+                        microTextParams = d.microTextParams
                     )
                 }
                 scheduleRebuild(debounceMs = if (first) 0L else 100L)
@@ -208,7 +214,9 @@ class StudioViewModel(
                     paperPreset = PaperPreset.FULL_BED,
                     transform = BedTransform(),
                     enableAnamorphic = false,
-                    enableMicroText = false
+                    enableMicroText = false,
+                    anamorphicParams = ParamValues(),
+                    microTextParams = ParamValues()
                 )
             }
             is StudioAction.SetAntiSmudge -> draftHolder.update { it.copy(enableAntiSmudge = action.enabled) }
@@ -219,6 +227,12 @@ class StudioViewModel(
             is StudioAction.SetRdpEpsilon -> draftHolder.update { it.copy(rdpEpsilonMm = action.mm) }
             is StudioAction.SetAnamorphic -> draftHolder.update { it.copy(enableAnamorphic = action.enabled) }
             is StudioAction.SetMicroText -> draftHolder.update { it.copy(enableMicroText = action.enabled) }
+            is StudioAction.UpdateAnamorphicParam -> draftHolder.update {
+                it.copy(anamorphicParams = it.anamorphicParams.with(action.key, action.value))
+            }
+            is StudioAction.UpdateMicroTextParam -> draftHolder.update {
+                it.copy(microTextParams = it.microTextParams.with(action.key, action.value))
+            }
             is StudioAction.SetPhase4Expanded -> _state.update { it.copy(phase4Expanded = action.expanded) }
             is StudioAction.SetDryRun -> _state.update { it.copy(dryRunMode = action.enabled) }
             is StudioAction.SaveToLibrary -> saveToPhoneLibrary(action.customTitle)
@@ -250,6 +264,10 @@ class StudioViewModel(
             rdpEpsilonMm = d.rdpEpsilonMm,
             enableAnamorphic = d.enableAnamorphic,
             enableMicroText = d.enableMicroText,
+            anamorphicParams = SavedDesignsStore.encodeParams(d.anamorphicParams),
+            microTextParams = SavedDesignsStore.encodeParams(d.microTextParams),
+            imageLabel = d.imageLabel,
+            hasImageFile = d.image != null,
             docTitle = title,
             docText = d.docText,
             docPageIndex = d.docPageIndex,
@@ -270,7 +288,8 @@ class StudioViewModel(
                 packetCount = job.stats.motionPacketCount,
                 inkMm = job.stats.penDownDistanceMm,
                 document = job.document,
-                draftPayload = draftPayload
+                draftPayload = draftPayload,
+                image = d.image
             )
             _state.update { it.copy(banner = "Saved \"$title\" to Phone Library") }
         }
@@ -298,6 +317,21 @@ class StudioViewModel(
     private fun scheduleRebuild(debounceMs: Long) {
         val snapshotDraft = draftHolder.draft.value
         val snapshotCfg = activeConfig
+        val cached = draftHolder.compiled.value
+        if (cached != null && cached.draft == snapshotDraft && cached.config == snapshotCfg) {
+            compiled = cached.result.job
+            lastPageCount = cached.result.pageCount
+            _state.update {
+                it.copy(
+                    previewDocument = cached.result.job.document,
+                    previewStats = cached.result.job.stats,
+                    docPageCount = cached.result.pageCount,
+                    docPageIndex = cached.result.activePageIndex,
+                    isCompiling = false
+                )
+            }
+            return
+        }
         compileJob?.cancel()
         compileJob = viewModelScope.launch {
             _state.update { it.copy(isCompiling = true) }
@@ -305,8 +339,16 @@ class StudioViewModel(
             val result = withContext(computeDispatcher) {
                 StudioCompiler.compile(snapshotDraft, snapshotCfg)
             }
+            val pageClamped = snapshotDraft.category == PluginCategory.TEXT &&
+                result.activePageIndex != snapshotDraft.docPageIndex
+            val effectiveDraft = if (pageClamped) {
+                snapshotDraft.copy(docPageIndex = result.activePageIndex)
+            } else {
+                snapshotDraft
+            }
             compiled = result.job
             lastPageCount = result.pageCount
+            draftHolder.publishCompiled(effectiveDraft, snapshotCfg, result)
             _state.update {
                 it.copy(
                     previewDocument = result.job.document,
@@ -315,6 +357,15 @@ class StudioViewModel(
                     docPageIndex = result.activePageIndex,
                     isCompiling = false
                 )
+            }
+            if (pageClamped) {
+                draftHolder.update { cur ->
+                    if (cur.docPageIndex == snapshotDraft.docPageIndex) {
+                        cur.copy(docPageIndex = result.activePageIndex)
+                    } else {
+                        cur
+                    }
+                }
             }
         }
     }

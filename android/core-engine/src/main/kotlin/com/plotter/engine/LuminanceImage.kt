@@ -75,6 +75,16 @@ class LuminanceImage(
         return LuminanceImage(nw, nh, out)
     }
 
+    fun toGrayscaleBytes(): ByteArray {
+        val buf = java.nio.ByteBuffer.allocate(8 + pixels.size).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        buf.putInt(width)
+        buf.putInt(height)
+        for (v in pixels) {
+            buf.put((v.coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255).toByte())
+        }
+        return buf.array()
+    }
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is LuminanceImage) return false
@@ -89,6 +99,18 @@ class LuminanceImage(
     }
 
     companion object {
+        fun fromGrayscaleBytes(bytes: ByteArray): LuminanceImage? {
+            if (bytes.size < 8) return null
+            val buf = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            val w = buf.int
+            val h = buf.int
+            if (w !in 1..2048 || h !in 1..2048) return null
+            val expected = 8L + w.toLong() * h.toLong()
+            if (expected != bytes.size.toLong()) return null
+            val out = FloatArray(w * h) { (buf.get().toInt() and 0xFF) / 255f }
+            return LuminanceImage(w, h, out)
+        }
+
         fun fromArgbPixels(width: Int, height: Int, argb: IntArray): LuminanceImage {
             require(argb.size == width * height)
             val lum = FloatArray(argb.size) { i ->

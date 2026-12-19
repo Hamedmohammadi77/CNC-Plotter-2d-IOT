@@ -48,7 +48,9 @@ import com.plotter.app.ui.components.ToggleRow
 import com.plotter.app.ui.components.ToolheadPos
 import com.plotter.app.ui.theme.AtelierTheme
 import com.plotter.engine.AmFmSquigglePlugin
+import com.plotter.engine.AnamorphicFilter
 import com.plotter.engine.DiagnosticPatternRegistry
+import com.plotter.engine.MicroTextFilter
 import com.plotter.engine.PaperPreset
 import com.plotter.engine.PluginCategory
 import com.plotter.protocol.SystemState
@@ -265,7 +267,21 @@ fun StudioRouteScreen(
                                 }
                             }
                             ToggleRow("Anamorphic Mirror Warp", state.enableAnamorphic, { viewModel.onAction(StudioAction.SetAnamorphic(it)) })
+                            if (state.enableAnamorphic) {
+                                PluginParamsEditor(
+                                    specs = AnamorphicFilter.parameters,
+                                    values = state.anamorphicParams,
+                                    onParamChanged = { k, v -> viewModel.onAction(StudioAction.UpdateAnamorphicParam(k, v)) }
+                                )
+                            }
                             ToggleRow("Micro-Text Vector Hatch", state.enableMicroText, { viewModel.onAction(StudioAction.SetMicroText(it)) })
+                            if (state.enableMicroText) {
+                                PluginParamsEditor(
+                                    specs = MicroTextFilter.parameters,
+                                    values = state.microTextParams,
+                                    onParamChanged = { k, v -> viewModel.onAction(StudioAction.UpdateMicroTextParam(k, v)) }
+                                )
+                            }
                         }
                     }
                     Text(plugin.description, style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)

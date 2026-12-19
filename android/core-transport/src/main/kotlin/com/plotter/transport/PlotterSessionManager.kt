@@ -123,14 +123,25 @@ class PlotterSessionManager(
     }
 
     fun selectTarget(target: PlotterTarget) {
+        val changed = _state.value.target.host != target.host || _state.value.target.port != target.port
         if (_state.value.connectionStatus != ConnectionStatus.Disconnected) {
             disconnect()
         }
-        _state.update { it.copy(target = target, lastErrorMessage = null) }
+        if (changed) {
+            streamController.resetToIdle()
+        }
+        _state.update { it.copy(target = target, lastErrorMessage = null, canRecoverInterruptedJob = false) }
     }
 
     fun connect(target: PlotterTarget = _state.value.target) {
-        disconnectInternal(notifyStreamDisconnect = false)
+        val sameTarget = _state.value.target.host == target.host && _state.value.target.port == target.port
+        val hasActiveOrWaitingStream = streamController.state.value.let {
+            it is StreamPhase.Streaming || it is StreamPhase.Paused || it is StreamPhase.WaitingReconnect
+        }
+        disconnectInternal(notifyStreamDisconnect = sameTarget && hasActiveOrWaitingStream)
+        if (!sameTarget) {
+            streamController.resetToIdle()
+        }
         inkTracker.resetCursor()
         _state.update {
             it.copy(

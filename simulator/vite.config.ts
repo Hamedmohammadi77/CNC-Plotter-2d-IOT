@@ -5,5 +5,15 @@ export default defineConfig({
   root: 'src/web',
   plugins: [react()],
   server: { port: 5173 },
-  build: { outDir: '../../dist/web', emptyOutDir: true }
+  build: {
+    outDir: '../../dist/web',
+    emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          three: ['three']
+        }
+      }
+    }
+  }
 });

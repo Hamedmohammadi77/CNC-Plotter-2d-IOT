@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -37,6 +38,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +56,7 @@ import com.plotter.protocol.PairingQrParser
 import zxingcpp.BarcodeReader
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 @Composable
 fun QrScannerDialog(
@@ -130,12 +133,33 @@ fun QrScannerDialog(
 private fun CameraQrPreview(onQrFound: (String) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val latestOnQrFound by rememberUpdatedState(onQrFound)
     val executor = remember { Executors.newSingleThreadExecutor() }
     val reader = remember { BarcodeReader() }
     val delivered = remember { AtomicBoolean(false) }
+    val disposed = remember { AtomicBoolean(false) }
+    val boundProvider = remember { AtomicReference<ProcessCameraProvider?>(null) }
+    val boundPreview = remember { AtomicReference<Preview?>(null) }
+    val boundAnalysis = remember { AtomicReference<ImageAnalysis?>(null) }
 
     DisposableEffect(Unit) {
-        onDispose { executor.shutdown() }
+        onDispose {
+            disposed.set(true)
+            val provider = boundProvider.getAndSet(null)
+            val prev = boundPreview.getAndSet(null)
+            val anal = boundAnalysis.getAndSet(null)
+            if (provider != null) {
+                val useCases = listOfNotNull(prev, anal).toTypedArray()
+                if (useCases.isNotEmpty()) {
+                    try {
+                        provider.unbind(*useCases)
+                    } catch (e: Exception) {
+                        Log.w("QrScannerDialog", "Failed to unbind camera use cases: ${e.message}", e)
+                    }
+                }
+            }
+            executor.shutdown()
+        }
     }
 
     Box(modifier = modifier) {
@@ -145,23 +169,41 @@ private fun CameraQrPreview(onQrFound: (String) -> Unit, modifier: Modifier = Mo
                 val view = PreviewView(ctx)
                 val future = ProcessCameraProvider.getInstance(ctx)
                 future.addListener({
-                    val provider = future.get()
+                    if (disposed.get()) return@addListener
+                    val provider = try {
+                        future.get()
+                    } catch (e: Exception) {
+                        Log.w("QrScannerDialog", "Camera provider unavailable: ${e.message}", e)
+                        return@addListener
+                    }
                     val preview = Preview.Builder().build().apply { surfaceProvider = view.surfaceProvider }
                     val analysis = ImageAnalysis.Builder()
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .build()
                     analysis.setAnalyzer(executor) { proxy ->
-                        val match = proxy.use { reader.read(it) }
-                            .firstOrNull { r -> r.text?.let { PairingQrParser.parse(it) != null } == true }
-                            ?.text
-                        if (match != null && delivered.compareAndSet(false, true)) {
-                            ContextCompat.getMainExecutor(context).execute { onQrFound(match) }
+                        val match = proxy.use {
+                            if (disposed.get()) {
+                                null
+                            } else {
+                                reader.read(it)
+                                    .firstOrNull { r -> r.text?.let { txt -> PairingQrParser.parse(txt) != null } == true }
+                                    ?.text
+                            }
+                        }
+                        if (match != null && !disposed.get() && delivered.compareAndSet(false, true)) {
+                            ContextCompat.getMainExecutor(context).execute {
+                                if (!disposed.get()) latestOnQrFound(match)
+                            }
                         }
                     }
+                    boundProvider.set(provider)
+                    boundPreview.set(preview)
+                    boundAnalysis.set(analysis)
                     try {
                         provider.unbindAll()
                         provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        Log.w("QrScannerDialog", "Failed to bind camera preview: ${e.message}", e)
                     }
                 }, ContextCompat.getMainExecutor(ctx))
                 view

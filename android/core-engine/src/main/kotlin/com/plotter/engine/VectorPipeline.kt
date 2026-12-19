@@ -15,7 +15,11 @@ object VectorPipeline {
         paperPreset: PaperPreset = PaperPreset.FULL_BED,
         transform: BedTransform = BedTransform(),
         enableAntiSmudge: Boolean = false,
-        antiSmudgeBandMm: Float = 10f
+        antiSmudgeBandMm: Float = 10f,
+        enableAnamorphic: Boolean = false,
+        anamorphicParams: ParamValues = ParamValues(),
+        enableMicroText: Boolean = false,
+        microTextParams: ParamValues = ParamValues()
     ): CompiledPlotJob {
         val bed = BedBounds.fromConfig(config)
         val rawDoc = if (generator is ImageVectorPlugin && image != null) {
@@ -33,7 +37,11 @@ object VectorPipeline {
             paperPreset = paperPreset,
             transform = transform,
             enableAntiSmudge = enableAntiSmudge,
-            antiSmudgeBandMm = antiSmudgeBandMm
+            antiSmudgeBandMm = antiSmudgeBandMm,
+            enableAnamorphic = enableAnamorphic,
+            anamorphicParams = anamorphicParams,
+            enableMicroText = enableMicroText,
+            microTextParams = microTextParams
         )
     }
 
@@ -47,7 +55,11 @@ object VectorPipeline {
         paperPreset: PaperPreset = PaperPreset.FULL_BED,
         transform: BedTransform = BedTransform(),
         enableAntiSmudge: Boolean = false,
-        antiSmudgeBandMm: Float = 10f
+        antiSmudgeBandMm: Float = 10f,
+        enableAnamorphic: Boolean = false,
+        anamorphicParams: ParamValues = ParamValues(),
+        enableMicroText: Boolean = false,
+        microTextParams: ParamValues = ParamValues()
     ): CompiledPlotJob = postProcessAndCompile(
         document = document,
         config = config,
@@ -58,7 +70,11 @@ object VectorPipeline {
         paperPreset = paperPreset,
         transform = transform,
         enableAntiSmudge = enableAntiSmudge,
-        antiSmudgeBandMm = antiSmudgeBandMm
+        antiSmudgeBandMm = antiSmudgeBandMm,
+        enableAnamorphic = enableAnamorphic,
+        anamorphicParams = anamorphicParams,
+        enableMicroText = enableMicroText,
+        microTextParams = microTextParams
     )
 
     private fun postProcessAndCompile(
@@ -71,9 +87,19 @@ object VectorPipeline {
         paperPreset: PaperPreset,
         transform: BedTransform,
         enableAntiSmudge: Boolean,
-        antiSmudgeBandMm: Float
+        antiSmudgeBandMm: Float,
+        enableAnamorphic: Boolean,
+        anamorphicParams: ParamValues,
+        enableMicroText: Boolean,
+        microTextParams: ParamValues
     ): CompiledPlotJob {
         var doc = transform.apply(document, paperPreset)
+        if (enableAnamorphic) {
+            doc = AnamorphicFilter.apply(doc, anamorphicParams)
+        }
+        if (enableMicroText) {
+            doc = MicroTextFilter.apply(doc, microTextParams)
+        }
         if (enableBedClip) {
             doc = BedClipFilter.apply(doc, ParamValues(mapOf(BedClipFilter.marginParam.key to clipMarginMm)))
         }

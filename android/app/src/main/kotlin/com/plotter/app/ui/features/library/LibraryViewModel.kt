@@ -120,7 +120,11 @@ class LibraryViewModel(
                 _state.update { it.copy(banner = "Draft missing for ${item.meta.title}") }
                 return@launch
             }
-            draftHolder.restoreFromSaved(draft, fallbackTitle = item.meta.title)
+            val image = if (draft.hasImageFile) designsStore.loadImage(item.meta.id) else null
+            draftHolder.restoreFromSaved(draft, loadedImage = image, fallbackTitle = item.meta.title)
+            if (draft.hasImageFile && image == null) {
+                _state.update { it.copy(banner = "Saved photo missing; opened with sample portrait") }
+            }
             onOpened()
         }
     }
@@ -132,6 +136,11 @@ class LibraryViewModel(
                 _state.update { it.copy(banner = "Could not load draft") }
                 return@launch
             }
+            val image = if (saved.hasImageFile) designsStore.loadImage(item.meta.id) else null
+            if (saved.categoryName == PluginCategory.IMAGE_CV.name && saved.hasImageFile && image == null) {
+                _state.update { it.copy(banner = "Saved photo missing; cannot stream verbatim") }
+                return@launch
+            }
             val cfg = activeConfig
             val job = withContext(computeDispatcher) {
                 val cat = runCatching { PluginCategory.valueOf(saved.categoryName) }.getOrDefault(PluginCategory.TEXT)
@@ -140,6 +149,8 @@ class LibraryViewModel(
                     category = cat,
                     patternId = saved.patternId,
                     params = SavedDesignsStore.decodeParams(saved.params),
+                    image = image,
+                    imageLabel = if (image != null) saved.imageLabel else null,
                     freehandStrokes = SavedDesignsStore.decodeFreehand(saved.freehandStrokes),
                     docText = saved.docText,
                     docTitle = saved.docTitle.ifBlank { item.meta.title },
@@ -154,7 +165,9 @@ class LibraryViewModel(
                     enableRdp = saved.enableRdp,
                     rdpEpsilonMm = saved.rdpEpsilonMm,
                     enableAnamorphic = saved.enableAnamorphic,
-                    enableMicroText = saved.enableMicroText
+                    enableMicroText = saved.enableMicroText,
+                    anamorphicParams = SavedDesignsStore.decodeParams(saved.anamorphicParams),
+                    microTextParams = SavedDesignsStore.decodeParams(saved.microTextParams)
                 )
                 StudioCompiler.compile(sd, cfg).job
             }

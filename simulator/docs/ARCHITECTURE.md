@@ -20,6 +20,7 @@ All-TS virtual ESP32-S3 exposing frozen `api/PROTOCOL_SPEC.md` v1.1 + `GET /api/
 - Comm timeout `3000ms` pauses + lifts pen + latches `ERR_COMM_TIMEOUT`.
 - `HOME`/`END_JOB`: Z up -> settle -> X=0 -> Y=0 -> optional Z=0 -> de-energize.
 - `.plt` files persist on disk in `simulator/data/plt/`.
+- Auth parity: `lastUsedNonce` is kept across disconnects (matching `esp32/firmware/src/auth_session.cpp`), so re-using the exact prior client nonce on reconnect returns `REPLAYED_NONCE`.
 
 ## Layout & Extension
 - `src/protocol/`: pure v1.1 codecs + golden vector tests (`protocol.test.ts`).

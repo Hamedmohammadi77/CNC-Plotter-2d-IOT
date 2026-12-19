@@ -34,9 +34,9 @@ jobs:
           distribution: temurin
           java-version: "17"
           cache: gradle
-      - name: Run Android unit tests
+      - name: Run Android unit tests & assemble debug APK
         if: steps.check.outputs.exists == 'true'
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest
+          ./gradlew testDebugUnitTest assembleDebug

@@ -6,7 +6,8 @@ param(
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $repo
 $out = Join-Path $repo "test-artifacts-main"
-if (Test-Path $out) { Get-ChildItem -LiteralPath $out -Force | Where-Object { $_.Name -ne "verify-all.ps1" } | Remove-Item -Recurse -Force }
+$keepPattern = '^(verify-all\.ps1|.*\.(apk|zip))$'
+if (Test-Path $out) { Get-ChildItem -LiteralPath $out -Force | Where-Object { $_.Name -notmatch $keepPattern } | Remove-Item -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 $reportPath = Join-Path $out "report.txt"
 $lines = New-Object System.Collections.Generic.List[string]
@@ -220,6 +221,9 @@ Write-Log "`n=== SUMMARY ==="
 Write-Log "Passed: $script:pass | Failed: $script:fail"
 [IO.File]::WriteAllLines($reportPath, $lines)
 if (-not $KeepArtifacts -and $script:fail -eq 0) {
+    Get-ChildItem -LiteralPath $out -Force | Where-Object { $_.Name -notmatch $keepPattern } | Remove-Item -Recurse -Force
+    Write-Host "Cleaned temporary run artifacts under $out (kept verify-all.ps1 and release *.apk/*.zip)."
+} else {
     Write-Host "Artifacts saved under $out (gitignored)."
 }
 exit $(if ($script:fail -eq 0) { 0 } else { 1 })

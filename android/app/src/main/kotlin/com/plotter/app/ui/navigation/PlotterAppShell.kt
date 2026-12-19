@@ -83,6 +83,7 @@ import com.plotter.app.ui.features.studio.StudioRouteScreen
 import com.plotter.app.ui.features.wifi.WifiSetupRouteScreen
 import com.plotter.app.ui.theme.AtelierTheme
 import com.plotter.app.ui.theme.LocalBackdropHaze
+import com.plotter.app.ui.theme.LocalDockInset
 import com.plotter.app.ui.theme.ThemeMode
 import com.plotter.protocol.ErrorCode
 import com.plotter.protocol.SystemState
@@ -133,7 +134,10 @@ fun PlotterAppShell(
     val streaming = shell.systemState == SystemState.STREAMING
     val faulted = shell.systemState == SystemState.ESTOP_LATCH || shell.errorCode != ErrorCode.NONE
 
-    CompositionLocalProvider(LocalBackdropHaze provides backdropHaze) {
+    CompositionLocalProvider(
+        LocalBackdropHaze provides backdropHaze,
+        LocalDockInset provides 96.dp
+    ) {
         ModalNavigationDrawer(
             drawerState = drawerState,
             modifier = modifier,
@@ -365,7 +369,7 @@ fun PlotterAppShell(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
-                            .padding(bottom = if (imeOpen) 0.dp else 96.dp)
+                            .padding(bottom = if (imeOpen) 0.dp else LocalDockInset.current)
                     ) {
                         composable<HomeRoute> {
                             HomeRouteScreen(onNavigate = { route -> navigateTopTab(navController, route) })
