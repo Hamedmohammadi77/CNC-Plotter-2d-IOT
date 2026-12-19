@@ -364,7 +364,12 @@ fun PlotterAppShell(
                             )
                         }
                         composable<LiveRoute> { LiveRouteScreen() }
-                        composable<LibraryRoute> { LibraryRouteScreen() }
+                        composable<LibraryRoute> {
+                            LibraryRouteScreen(
+                                onOpenStudio = { navigateTopTab(navController, StudioRoute) },
+                                onOpenLive = { navigateTopTab(navController, LiveRoute) }
+                            )
+                        }
                         composable<DeviceRoute> {
                             DeviceRouteScreen(onOpenWifi = { navController.navigate(WifiRoute) { launchSingleTop = true } })
                         }

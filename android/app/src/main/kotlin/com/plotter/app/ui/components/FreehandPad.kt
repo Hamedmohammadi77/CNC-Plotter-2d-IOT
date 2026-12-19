@@ -17,6 +17,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -24,12 +25,17 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.plotter.app.ui.theme.AtelierTheme
 import com.plotter.engine.Point2D
 import kotlin.math.hypot
 
+/**
+ * Freehand drawing pad with exact edge-to-edge touch mapping:
+ * subtracts the visual 10.dp inset padding inside toNorm() so drawn ink tracks directly under the finger.
+ */
 @Composable
 fun FreehandPad(
     strokes: List<List<Point2D>>,
@@ -40,13 +46,14 @@ fun FreehandPad(
     val latestCallback by rememberUpdatedState(onStrokeFinished)
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     var activeStroke by remember { mutableStateOf<List<Point2D>>(emptyList()) }
+    val padPx = with(LocalDensity.current) { 10.dp.toPx() }
 
     fun toNorm(pos: Offset): Point2D {
-        val w = canvasSize.width.coerceAtLeast(1).toFloat()
-        val h = canvasSize.height.coerceAtLeast(1).toFloat()
+        val pw = (canvasSize.width - padPx * 2f).coerceAtLeast(1f)
+        val ph = (canvasSize.height - padPx * 2f).coerceAtLeast(1f)
         return Point2D(
-            xMm = (pos.x / w).coerceIn(0f, 1f),
-            yMm = (1f - pos.y / h).coerceIn(0f, 1f)
+            xMm = ((pos.x - padPx) / pw).coerceIn(0f, 1f),
+            yMm = (1f - (pos.y - padPx) / ph).coerceIn(0f, 1f)
         )
     }
 
@@ -62,7 +69,7 @@ fun FreehandPad(
             modifier = Modifier
                 .fillMaxSize()
                 .onSizeChanged { canvasSize = it }
-                .pointerInput(Unit) {
+                .pointerInput(padPx) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         down.consume()
@@ -87,34 +94,33 @@ fun FreehandPad(
                 }
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val pad = 10.dp.toPx()
-                val pw = (size.width - pad * 2f).coerceAtLeast(1f)
-                val ph = (size.height - pad * 2f).coerceAtLeast(1f)
+                val pw = (size.width - padPx * 2f).coerceAtLeast(1f)
+                val ph = (size.height - padPx * 2f).coerceAtLeast(1f)
                 val tick = 8.dp.toPx()
                 val tickW = 1.5.dp.toPx()
 
                 for (i in 1..3) {
-                    val gx = pad + pw * (i / 4f)
-                    val gy = pad + ph * (i / 4f)
-                    drawLine(c.bedGrid, Offset(gx, pad), Offset(gx, pad + ph), 1f)
-                    drawLine(c.bedGrid, Offset(pad, gy), Offset(pad + pw, gy), 1f)
+                    val gx = padPx + pw * (i / 4f)
+                    val gy = padPx + ph * (i / 4f)
+                    drawLine(c.bedGrid, Offset(gx, padPx), Offset(gx, padPx + ph), 1f)
+                    drawLine(c.bedGrid, Offset(padPx, gy), Offset(padPx + pw, gy), 1f)
                 }
-                drawLine(c.bedTick, Offset(pad, pad), Offset(pad + tick, pad), tickW)
-                drawLine(c.bedTick, Offset(pad, pad), Offset(pad, pad + tick), tickW)
-                drawLine(c.bedTick, Offset(pad + pw, pad), Offset(pad + pw - tick, pad), tickW)
-                drawLine(c.bedTick, Offset(pad + pw, pad), Offset(pad + pw, pad + tick), tickW)
-                drawLine(c.bedTick, Offset(pad, pad + ph), Offset(pad + tick, pad + ph), tickW)
-                drawLine(c.bedTick, Offset(pad, pad + ph), Offset(pad, pad + ph - tick), tickW)
-                drawLine(c.bedTick, Offset(pad + pw, pad + ph), Offset(pad + pw - tick, pad + ph), tickW)
-                drawLine(c.bedTick, Offset(pad + pw, pad + ph), Offset(pad + pw, pad + ph - tick), tickW)
+                drawLine(c.bedTick, Offset(padPx, padPx), Offset(padPx + tick, padPx), tickW)
+                drawLine(c.bedTick, Offset(padPx, padPx), Offset(padPx, padPx + tick), tickW)
+                drawLine(c.bedTick, Offset(padPx + pw, padPx), Offset(padPx + pw - tick, padPx), tickW)
+                drawLine(c.bedTick, Offset(padPx + pw, padPx), Offset(padPx + pw, padPx + tick), tickW)
+                drawLine(c.bedTick, Offset(padPx, padPx + ph), Offset(padPx + tick, padPx + ph), tickW)
+                drawLine(c.bedTick, Offset(padPx, padPx + ph), Offset(padPx, padPx + ph - tick), tickW)
+                drawLine(c.bedTick, Offset(padPx + pw, padPx + ph), Offset(padPx + pw - tick, padPx + ph), tickW)
+                drawLine(c.bedTick, Offset(padPx + pw, padPx + ph), Offset(padPx + pw, padPx + ph - tick), tickW)
 
                 val strokeStyle = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                fun drawNormStroke(pts: List<Point2D>, color: androidx.compose.ui.graphics.Color) {
+                fun drawNormStroke(pts: List<Point2D>, color: Color) {
                     if (pts.size < 2) return
                     val path = Path().apply {
-                        moveTo(pad + pts[0].xMm * pw, pad + (1f - pts[0].yMm) * ph)
+                        moveTo(padPx + pts[0].xMm * pw, padPx + (1f - pts[0].yMm) * ph)
                         for (i in 1 until pts.size) {
-                            lineTo(pad + pts[i].xMm * pw, pad + (1f - pts[i].yMm) * ph)
+                            lineTo(padPx + pts[i].xMm * pw, padPx + (1f - pts[i].yMm) * ph)
                         }
                     }
                     drawPath(path, color = color, style = strokeStyle)

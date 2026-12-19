@@ -12,10 +12,25 @@ object DiagnosticPatternRegistry {
     )
 
     val imageGenerators: List<ImageVectorPlugin> = listOf(
-        AmFmSquigglePlugin
+        AmFmSquigglePlugin,
+        TspSingleLinePlugin,
+        FdogContourPlugin
     )
 
-    val allGenerators: List<VectorGeneratorPlugin> = generators + imageGenerators
+    val phase4Generators: List<ImageVectorPlugin> = listOf(
+        FmmContourPlugin,
+        HedcutPlugin,
+        StringArtPlugin,
+        FlowFieldPlugin,
+        DarkestTraceErasePlugin
+    )
+
+    val textGenerators: List<VectorGeneratorPlugin> = listOf(
+        CircuitDocumentPlugin
+    )
+
+    val allGenerators: List<VectorGeneratorPlugin> =
+        generators + imageGenerators + phase4Generators + textGenerators
 
     val filters: List<VectorFilterPlugin> = listOf(
         BedClipFilter,
@@ -23,12 +38,15 @@ object DiagnosticPatternRegistry {
     )
 
     val allFilters: List<VectorFilterPlugin> = filters + listOf(
-        AntiSmudgeSortFilter
+        AntiSmudgeSortFilter,
+        AnamorphicFilter,
+        MicroTextFilter
     )
 
     fun generatorById(id: String): VectorGeneratorPlugin? = allGenerators.firstOrNull { it.id == id }
 
-    fun imageGeneratorById(id: String): ImageVectorPlugin? = imageGenerators.firstOrNull { it.id == id }
+    fun imageGeneratorById(id: String): ImageVectorPlugin? =
+        (imageGenerators + phase4Generators).firstOrNull { it.id == id }
 
     fun generatorsFor(category: PluginCategory): List<VectorGeneratorPlugin> =
         allGenerators.filter { it.category == category }
