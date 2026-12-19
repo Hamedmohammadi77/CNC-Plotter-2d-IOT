@@ -62,6 +62,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import com.plotter.app.R
 import com.plotter.app.service.PlotterForegroundService
 import com.plotter.app.ui.components.AtelierBackdrop
 import com.plotter.app.ui.components.BrassPrimaryButton
@@ -146,12 +149,22 @@ fun PlotterAppShell(
                             .padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            "CNC Plotter",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = c.inkPrimary,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Image(
+                                painter = painterResource(R.drawable.ic_brand_badge),
+                                contentDescription = "CNC Plotter logo",
+                                modifier = Modifier.size(34.dp)
+                            )
+                            Text(
+                                "CNC Plotter",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = c.inkPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically

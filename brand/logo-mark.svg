@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="512" height="512" role="img" aria-label="CNC-Plotter-2d-IOT logo">
+  <defs>
+    <radialGradient id="bgGlow" cx="48%" cy="60%" r="58%">
+      <stop offset="0%" stop-color="#141C1E"/>
+      <stop offset="55%" stop-color="#0B0E11"/>
+      <stop offset="100%" stop-color="#090B0E"/>
+    </radialGradient>
+    <linearGradient id="brassRail" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F0D395"/>
+      <stop offset="55%" stop-color="#D4A252"/>
+      <stop offset="100%" stop-color="#A87B35"/>
+    </linearGradient>
+    <linearGradient id="brassLit" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#F3D9A0"/>
+      <stop offset="100%" stop-color="#DFB164"/>
+    </linearGradient>
+    <linearGradient id="brassShade" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#C69342"/>
+      <stop offset="100%" stop-color="#9C6D2A"/>
+    </linearGradient>
+    <radialGradient id="copperHalo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#F2A862" stop-opacity="0.52"/>
+      <stop offset="48%" stop-color="#E0944D" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#E0944D" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="copperOrb" cx="38%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#FFF2D4"/>
+      <stop offset="45%" stop-color="#F0A460"/>
+      <stop offset="100%" stop-color="#C96832"/>
+    </radialGradient>
+  </defs>
+  <rect x="2" y="2" width="96" height="96" rx="22" fill="url(#bgGlow)" stroke="#232830" stroke-width="1.4"/>
+  <path d="M48,66.8 C44.24,67.36 40.16,64.64 39.6,60 C39.04,55.36 42.48,50.56 48,50 C53.52,49.44 59.04,53.59 59.6,60 C60.16,66.41 55.29,72.64 48,73.2 C40.71,73.76 33.76,68.17 33.2,60 C32.64,51.83 38.94,44.16 48,43.6 C57.06,43.04 65.44,50.06 66,60 C66.56,69.94 58.82,79.04 48,79.6 C37.18,80.16 27.36,71.71 26.8,60 C26.24,48.29 35.41,37.76 48,37.2 C60.59,36.64 71.84,46.52 72.4,60 C72.96,73.48 62.36,85.44 48,86" fill="none" stroke="#4FBFA7" stroke-width="3.2" stroke-linecap="butt"/>
+  <g stroke="url(#brassRail)" stroke-linecap="round">
+    <line x1="9.2" y1="39.5" x2="15" y2="39.5" stroke-width="1.5"/>
+    <line x1="11.6" y1="43.5" x2="15" y2="43.5" stroke-width="1.2"/>
+    <line x1="11.6" y1="47.5" x2="15" y2="47.5" stroke-width="1.2"/>
+    <line x1="11.6" y1="51.5" x2="15" y2="51.5" stroke-width="1.2"/>
+    <line x1="11.6" y1="55.5" x2="15" y2="55.5" stroke-width="1.2"/>
+    <line x1="9.2" y1="59.5" x2="15" y2="59.5" stroke-width="1.5"/>
+    <line x1="11.6" y1="63.5" x2="15" y2="63.5" stroke-width="1.2"/>
+    <line x1="11.6" y1="67.5" x2="15" y2="67.5" stroke-width="1.2"/>
+    <line x1="11.6" y1="71.5" x2="15" y2="71.5" stroke-width="1.2"/>
+    <line x1="9.2" y1="75.5" x2="15" y2="75.5" stroke-width="1.5"/>
+  </g>
+  <path fill="url(#brassRail)" fill-rule="evenodd" d="M14.5,15.5 L20.4,11.6 Q22.5,10.2 22.5,12.6 L22.5,84.8 Q22.5,87.5 20.0,86.7 L16.2,85.6 Q14.5,85.1 14.5,83.2 Z M17.2,16.1 L19.8,14.5 L19.8,20.8 L17.2,20.8 Z M17.2,32.2 L19.8,32.2 L19.8,82.0 Q18.5,82.4 17.2,81.8 Z"/>
+  <g stroke="url(#brassRail)" stroke-linecap="round">
+    <line x1="57.5" y1="29.5" x2="57.5" y2="32.7" stroke-width="1.2"/>
+    <line x1="61.0" y1="29.5" x2="61.0" y2="32.7" stroke-width="1.2"/>
+    <line x1="64.5" y1="29.5" x2="64.5" y2="32.7" stroke-width="1.2"/>
+    <line x1="68.0" y1="29.5" x2="68.0" y2="34.6" stroke-width="1.5"/>
+    <line x1="71.5" y1="29.5" x2="71.5" y2="32.7" stroke-width="1.2"/>
+    <line x1="75.0" y1="29.5" x2="75.0" y2="32.7" stroke-width="1.2"/>
+    <line x1="78.5" y1="29.5" x2="78.5" y2="32.7" stroke-width="1.2"/>
+    <line x1="82.0" y1="29.5" x2="82.0" y2="32.7" stroke-width="1.2"/>
+    <line x1="85.5" y1="29.5" x2="85.5" y2="34.6" stroke-width="1.5"/>
+  </g>
+  <path fill="url(#brassRail)" fill-rule="evenodd" stroke="#090B0E" stroke-width="1.0" stroke-linejoin="round" d="M10.4,22 L87.6,22 Q90,22 90,24.4 L90,27.6 Q90,30 87.6,30 L10.4,30 Q8,30 8,27.6 L8,24.4 Q8,22 10.4,22 Z M12.2,24.7 L40.2,24.7 Q41.5,24.7 41.5,26 Q41.5,27.3 40.2,27.3 L12.2,27.3 Q10.9,27.3 10.9,26 Q10.9,24.7 12.2,24.7 Z M56.2,24.7 L85.8,24.7 Q87.1,24.7 87.1,26 Q87.1,27.3 85.8,27.3 L56.2,27.3 Q54.9,27.3 54.9,26 Q54.9,24.7 56.2,24.7 Z"/>
+  <g fill="#090B0E">
+    <rect x="40.6" y="17.8" width="14.8" height="18.6" rx="1.6"/>
+    <polygon points="42.4,35.6 53.6,35.6 50.8,43.2 45.2,43.2"/>
+    <polygon points="46.2,42.2 49.8,42.2 49.3,53.6 46.7,53.6"/>
+  </g>
+  <rect x="44.6" y="10.8" width="3.4" height="6.6" fill="url(#brassLit)"/>
+  <rect x="48.0" y="10.8" width="3.4" height="6.6" fill="url(#brassShade)"/>
+  <rect x="41.7" y="19.0" width="6.3" height="16.2" rx="0.5" fill="url(#brassLit)"/>
+  <rect x="48.0" y="19.0" width="6.3" height="16.2" rx="0.5" fill="url(#brassShade)"/>
+  <polygon points="43.8,36.6 48.0,36.6 48.0,42.0 46.0,42.0" fill="url(#brassLit)"/>
+  <polygon points="48.0,36.6 52.2,36.6 50.0,42.0 48.0,42.0" fill="url(#brassShade)"/>
+  <polygon points="47.15,43.3 48.0,43.3 48.0,52.4 47.6,52.4" fill="url(#brassLit)"/>
+  <polygon points="48.0,43.3 48.85,43.3 48.4,52.4 48.0,52.4" fill="url(#brassShade)"/>
+  <circle cx="48" cy="60" r="8.8" fill="url(#copperHalo)"/>
+  <circle cx="48" cy="60" r="3.8" fill="url(#copperOrb)"/>
+</svg>

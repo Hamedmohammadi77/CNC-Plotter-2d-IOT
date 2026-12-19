@@ -6,7 +6,7 @@ param(
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $repo
 $out = Join-Path $repo "test-artifacts-main"
-if (Test-Path $out) { Remove-Item -Recurse -Force $out }
+if (Test-Path $out) { Get-ChildItem -LiteralPath $out -Force | Where-Object { $_.Name -ne "verify-all.ps1" } | Remove-Item -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 $reportPath = Join-Path $out "report.txt"
 $lines = New-Object System.Collections.Generic.List[string]
@@ -202,7 +202,7 @@ if ($hasDevice -and $gradleOk) {
         Save-PhoneShot "05_device"
         Tap-Point 74 184 "Drawer"
         Save-PhoneShot "06_drawer"
-        Tap-Point 300 550 "Calibration"
+        Tap-Point 300 880 "Calibration"
         Save-PhoneShot "07_calibration"
         Save-DesktopShot "08_sim_desktop"
         $appPid = (& $adb shell pidof $pkg) -join ""

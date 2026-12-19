@@ -29,7 +29,7 @@ function App() {
   if (!snapshot) {
     return (
       <div className="app">
-        <div className="card">Connecting to simulator monitor (ws://127.0.0.1:8081)...</div>
+        <div className="card row" style={{ gap: 12 }}><img src="/logo-loader.svg" alt="Loading" width={48} height={48} /><span>Connecting to simulator monitor (ws://127.0.0.1:8081)...</span></div>
       </div>
     );
   }
@@ -38,6 +38,7 @@ function App() {
     <div className="app">
       <div className="topbar">
         <div className="title">
+          <img src="/logo-mark.svg" alt="CNC-Plotter-2d-IOT" width={26} height={26} style={{ borderRadius: 7, display: 'block' }} />
           ESP32-S3 Simulator &amp; Monitor
           <span className={`pill${connected ? ' ok' : ' err'}`}>{connected ? 'HUB OK' : 'HUB OFF'}</span>
           <span className={`pill${snapshot.connected ? ' ok' : ' warn'}`}>{snapshot.connected ? 'CLIENT LIVE' : 'NO CLIENT'}</span>
