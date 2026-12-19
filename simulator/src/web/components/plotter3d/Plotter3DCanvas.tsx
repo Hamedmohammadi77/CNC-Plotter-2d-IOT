@@ -43,6 +43,7 @@ export interface Plotter3DCanvasProps {
   onPenToggle?: () => void;
   plannedStrokes?: StrokeRecord[];
   showWireLabels?: boolean;
+  keypadPulse?: { key: string; seq: number } | null;
 }
 
 interface HoverInfo {
@@ -86,6 +87,7 @@ export function Plotter3DCanvas({
   onPenToggle,
   plannedStrokes = EMPTY_STROKES,
   showWireLabels = false,
+  keypadPulse = null,
 }: Plotter3DCanvasProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [showTravel, setShowTravel] = useState(true);
@@ -843,6 +845,12 @@ export function Plotter3DCanvas({
   useEffect(() => {
     requestRenderRef.current?.();
   }, [snap, strokes, backlash, plannedStrokes, isDark, showTravel, showBacklash, showPlanned, showGrid, showCallouts]);
+
+  useEffect(() => {
+    if (keypadPulse?.key) {
+      pulseKeyRef.current?.(keypadPulse.key);
+    }
+  }, [keypadPulse]);
 
   const usedSlots = 32 - snap.freeSlots;
 

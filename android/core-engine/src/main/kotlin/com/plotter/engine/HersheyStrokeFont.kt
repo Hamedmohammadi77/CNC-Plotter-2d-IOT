@@ -174,8 +174,10 @@ object HersheyStrokeFont {
         put('°', parse(3.6f, "1.3,9.0 2.3,9.0 2.8,8.3 2.3,7.6 1.3,7.6 0.8,8.3 1.3,9.0"))
     }
 
+    private val fallbackGlyph: GlyphDef = glyphs['?'] ?: GlyphDef(4.0f, emptyList())
+
     fun glyphAdvance(ch: Char, capHeightMm: Float): Float {
-        val g = glyphs[ch] ?: glyphs['?']!!
+        val g = glyphs[ch] ?: fallbackGlyph
         return (g.advance / CAP_HEIGHT) * capHeightMm
     }
 
@@ -202,7 +204,7 @@ object HersheyStrokeFont {
         charIndex: Int = 0,
         doublePassBold: Boolean = false
     ): List<Polyline> {
-        val g = glyphs[ch] ?: glyphs['?']!!
+        val g = glyphs[ch] ?: fallbackGlyph
         if (g.strokes.isEmpty()) return emptyList()
 
         val scale = capHeightMm / CAP_HEIGHT

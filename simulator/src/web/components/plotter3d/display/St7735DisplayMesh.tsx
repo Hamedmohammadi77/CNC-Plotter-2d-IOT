@@ -97,7 +97,6 @@ export function createSt7735DisplayMesh(options: {
   tiltBackRad?: number;
   maxAnisotropy?: number;
   config?: St7735Config;
-  ribbonTargetWorld?: THREE.Vector3;
 }): St7735DisplayHandle {
   const cfg = options.config ?? DEFAULT_ST7735_CONFIG;
   const renderer = new St7735Renderer(cfg);

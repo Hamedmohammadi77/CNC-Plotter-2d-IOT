@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.util.Log
 import com.plotter.app.MainActivity
 import com.plotter.app.R
 import com.plotter.protocol.SystemAction
@@ -186,12 +187,14 @@ class PlotterForegroundService : Service() {
         private const val ACTION_RESUME = "com.plotter.app.action.RESUME"
         private const val ACTION_ESTOP = "com.plotter.app.action.ESTOP"
         private const val ACTION_STOP = "com.plotter.app.action.STOP"
+        private const val TAG = "PlotterFgs"
 
         fun start(context: Context) {
             val intent = Intent(context, PlotterForegroundService::class.java)
             try {
                 context.startForegroundService(intent)
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to start foreground service: ${e.message}", e)
             }
         }
 
@@ -201,7 +204,8 @@ class PlotterForegroundService : Service() {
             }
             try {
                 context.startService(intent)
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to stop foreground service: ${e.message}", e)
             }
         }
     }

@@ -13,7 +13,7 @@
    - **DI:** Koin `4.2.2` **Classic DSL** (`module {}`, `single {}`, `factory {}`, `viewModel {}`, `koinViewModel()`, `koinInject()`). **ZERO Hilt, Dagger, KAPT, KSP, Koin Annotations.**
    - **Net/Storage:** OkHttp `5.3.2` plain binary WebSockets (`ws://<host>:8080/ws`) + HTTP `/api/*` bound to Wi-Fi `Network.socketFactory` via `ConnectivityManager` (offline SoftAP `192.168.4.1`, bypasses TUN VPNs); DataStore Preferences `1.1.7`. ZERO cloud/Play Services/Retrofit/Ktor/Room.
    - **Camera/QR:** CameraX `1.5.1` + ZXing-C++ `3.1.1` (100% offline QR `PLT1|...`, ZERO ML Kit/Play Services).
-   - **Modules:** Pure JVM (`:core-protocol`, `:core-simulator` [Virtual ESP32-S3], `:core-engine` w/ JTS `1.20.0`) MUST NEVER import `android.*`. `:core-transport` owns WS/HTTP.
+   - **Modules:** Pure JVM (`:core-protocol`, `:core-engine` w/ JTS `1.20.0`; external Windows TS `simulator/` replaces removed `:core-simulator`) MUST NEVER import `android.*`. `:core-transport` owns WS/HTTP.
    - **Tests:** JUnit 4 (`junit:4.13.2`), `kotlinx-coroutines-test` `1.10.2`, Turbine `1.2.1`, OkHttp `mockwebserver3`. Prefer Fakes over mocks.
 4. **Frozen v1.1 Wire & Transport Contract (`api/PROTOCOL_SPEC.md`):**
    - Little-Endian `ByteBuffer`, 15 msg types, CRC-8/SMBUS (`poly=0x07`, `init=0x00`), HMAC-SHA256 challenge-response (inject nonce/random for golden vectors), ESP32 owns backlash (`backlash_mode == 1`).

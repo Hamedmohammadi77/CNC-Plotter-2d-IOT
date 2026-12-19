@@ -3,7 +3,6 @@ package com.plotter.app.ui.features.studio
 import com.plotter.app.ui.features.library.SavedDesignDraft
 import com.plotter.app.ui.features.library.SavedDesignsStore
 import com.plotter.engine.AmFmSquigglePlugin
-import com.plotter.engine.AnamorphicFilter
 import com.plotter.engine.BedBounds
 import com.plotter.engine.BedTransform
 import com.plotter.engine.CalibrationSquarePattern
@@ -14,7 +13,6 @@ import com.plotter.engine.DocCompileOptions
 import com.plotter.engine.DocumentVectorEngine
 import com.plotter.engine.FreehandDocumentBuilder
 import com.plotter.engine.LuminanceImage
-import com.plotter.engine.MicroTextFilter
 import com.plotter.engine.PaperPreset
 import com.plotter.engine.ParamValues
 import com.plotter.engine.PluginCategory
@@ -47,18 +45,37 @@ data class StudioDraft(
     val enableRdp: Boolean = false,
     val rdpEpsilonMm: Float = 0.15f,
     val enableAnamorphic: Boolean = false,
-    val enableMicroText: Boolean = false
+    val enableMicroText: Boolean = false,
+    val anamorphicParams: ParamValues = ParamValues(),
+    val microTextParams: ParamValues = ParamValues()
+)
+
+data class CachedStudioCompile(
+    val draft: StudioDraft,
+    val config: ConfigPayload,
+    val result: StudioCompileResult
 )
 
 class StudioDraftHolder {
     private val _draft = MutableStateFlow(StudioDraft())
     val draft: StateFlow<StudioDraft> = _draft.asStateFlow()
 
+    private val _compiled = MutableStateFlow<CachedStudioCompile?>(null)
+    val compiled: StateFlow<CachedStudioCompile?> = _compiled.asStateFlow()
+
     fun update(transform: (StudioDraft) -> StudioDraft) {
         _draft.update(transform)
     }
 
-    fun restoreFromSaved(saved: SavedDesignDraft, fallbackTitle: String = "") {
+    fun publishCompiled(draft: StudioDraft, config: ConfigPayload, result: StudioCompileResult) {
+        _compiled.value = CachedStudioCompile(draft, config, result)
+    }
+
+    fun restoreFromSaved(
+        saved: SavedDesignDraft,
+        loadedImage: LuminanceImage? = null,
+        fallbackTitle: String = ""
+    ) {
         val cat = runCatching { PluginCategory.valueOf(saved.categoryName) }.getOrDefault(PluginCategory.TEXT)
         val preset = runCatching { PaperPreset.valueOf(saved.paperPresetName) }.getOrDefault(PaperPreset.FULL_BED)
         _draft.update { cur ->
@@ -66,6 +83,8 @@ class StudioDraftHolder {
                 category = cat,
                 patternId = saved.patternId,
                 params = SavedDesignsStore.decodeParams(saved.params),
+                image = loadedImage,
+                imageLabel = if (loadedImage != null) saved.imageLabel else null,
                 freehandStrokes = SavedDesignsStore.decodeFreehand(saved.freehandStrokes),
                 docText = saved.docText.ifBlank { cur.docText },
                 docTitle = saved.docTitle.ifBlank { fallbackTitle.ifBlank { cur.docTitle } },
@@ -80,7 +99,9 @@ class StudioDraftHolder {
                 enableRdp = saved.enableRdp,
                 rdpEpsilonMm = saved.rdpEpsilonMm,
                 enableAnamorphic = saved.enableAnamorphic,
-                enableMicroText = saved.enableMicroText
+                enableMicroText = saved.enableMicroText,
+                anamorphicParams = SavedDesignsStore.decodeParams(saved.anamorphicParams),
+                microTextParams = SavedDesignsStore.decodeParams(saved.microTextParams)
             )
         }
     }
@@ -138,16 +159,8 @@ object StudioCompiler {
             }
         }
 
-        var postDoc = baseDoc
-        if (draft.enableAnamorphic) {
-            postDoc = AnamorphicFilter.apply(postDoc, ParamValues())
-        }
-        if (draft.enableMicroText) {
-            postDoc = MicroTextFilter.apply(postDoc, ParamValues())
-        }
-
         val job = VectorPipeline.compileDocument(
-            document = postDoc,
+            document = baseDoc,
             config = config,
             enableBedClip = draft.enableBedClip,
             clipMarginMm = draft.clipMarginMm,
@@ -156,7 +169,11 @@ object StudioCompiler {
             paperPreset = draft.paperPreset,
             transform = draft.transform,
             enableAntiSmudge = draft.enableAntiSmudge,
-            antiSmudgeBandMm = draft.antiSmudgeBandMm
+            antiSmudgeBandMm = draft.antiSmudgeBandMm,
+            enableAnamorphic = draft.enableAnamorphic,
+            anamorphicParams = draft.anamorphicParams,
+            enableMicroText = draft.enableMicroText,
+            microTextParams = draft.microTextParams
         )
         return StudioCompileResult(job, pageCount, activePage)
     }

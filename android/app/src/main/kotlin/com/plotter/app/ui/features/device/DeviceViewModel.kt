@@ -59,6 +59,7 @@ class DeviceViewModel(
     private val _state = MutableStateFlow(DeviceState())
     val state: StateFlow<DeviceState> = _state.asStateFlow()
     private var scanJob: Job? = null
+    private var lastSeenSessionError: String? = null
 
     init {
         viewModelScope.launch {
@@ -67,11 +68,14 @@ class DeviceViewModel(
         }
         viewModelScope.launch {
             session.state.collect { s ->
+                val err = s.lastErrorMessage
+                val errChanged = err != lastSeenSessionError
+                lastSeenSessionError = err
                 _state.update {
                     it.copy(
                         connectionStatus = s.connectionStatus,
                         deviceInfo = s.lastDeviceInfo ?: it.deviceInfo,
-                        banner = s.lastErrorMessage ?: it.banner
+                        banner = if (errChanged && err != null) err else it.banner
                     )
                 }
             }

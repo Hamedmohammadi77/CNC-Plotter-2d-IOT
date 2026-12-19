@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import ReactDOM from 'react-dom/client';
+import type { MonitorCommand } from './types';
 import { BedCanvas } from './components/BedCanvas';
 import { FaultPanel } from './components/FaultPanel';
 import { StoragePanel } from './components/StoragePanel';
@@ -22,6 +23,15 @@ function App() {
     window.localStorage.setItem('atelier_theme', theme);
   }, [theme]);
 
+  const [keypadPulse, setKeypadPulse] = useState<{ key: string; seq: number } | null>(null);
+  const keypadSeqRef = useRef(0);
+  const handlePanelCommand = useCallback((cmd: MonitorCommand) => {
+    if (cmd.cmd === 'keypad') {
+      keypadSeqRef.current += 1;
+      setKeypadPulse({ key: cmd.key, seq: keypadSeqRef.current });
+    }
+    send(cmd);
+  }, [send]);
   const handleClearPaper = useCallback(() => send({ cmd: 'clearPaper' }), [send]);
   const handleJogXY = useCallback((dxMm: number, dyMm: number) => send({ cmd: 'jogXY', dxMm, dyMm }), [send]);
   const handlePenToggle = useCallback(() => send({ cmd: 'penToggle' }), [send]);
@@ -84,9 +94,10 @@ function App() {
             onCommand={send}
             onManualJogXY={handleJogXY}
             onPenToggle={handlePenToggle}
+            keypadPulse={keypadPulse}
           />
           <div className="sim-3d-panels">
-            <VirtualTft snap={snapshot} send={send} />
+            <VirtualTft snap={snapshot} send={handlePanelCommand} />
             <div className="side-col">
               <FaultPanel snap={snapshot} send={send} />
               <StoragePanel snap={snapshot} send={send} />

@@ -140,10 +140,7 @@ class Slice3EngineTest {
     @Test
     fun phase4EnginesAndIterativeRdpStayBoundedAndSafe() {
         val img = LuminanceImage.syntheticSample(80, 80)
-        val t0 = System.nanoTime()
         val fmm = FmmContourPlugin.generate(bed, img, ParamValues())
-        val fmmMs = (System.nanoTime() - t0) / 1_000_000L
-        println("FmmContourPlugin elapsed=${fmmMs}ms strokes=${fmm.strokeCount}")
         assertTrue(fmm.strokeCount > 0)
         assertAllPointsInBed(fmm)
 
@@ -164,6 +161,49 @@ class Slice3EngineTest {
         assertTrue(DiagnosticPatternRegistry.imageGeneratorById(TspSingleLinePlugin.id) === TspSingleLinePlugin)
         assertTrue(DiagnosticPatternRegistry.imageGeneratorById(FmmContourPlugin.id) === FmmContourPlugin)
         assertTrue(DiagnosticPatternRegistry.generatorById(CircuitDocumentPlugin.id) === CircuitDocumentPlugin)
+    }
+
+    @Test
+    fun luminanceImageGrayscaleBinaryRoundTripsAndRejectsCorruptData() {
+        val original = LuminanceImage.syntheticSample(24, 18)
+        val encoded = original.toGrayscaleBytes()
+        assertEquals(8 + 24 * 18, encoded.size)
+        val decoded = requireNotNull(LuminanceImage.fromGrayscaleBytes(encoded))
+        assertEquals(24, decoded.width)
+        assertEquals(18, decoded.height)
+        for (y in 0 until 18) {
+            for (x in 0 until 24) {
+                assertEquals(original.at(x, y), decoded.at(x, y), 1f / 255f + 1e-4f)
+            }
+        }
+        assertEquals(null, LuminanceImage.fromGrayscaleBytes(byteArrayOf(1, 2, 3)))
+        assertEquals(null, LuminanceImage.fromGrayscaleBytes(encoded.copyOf(encoded.size - 1)))
+    }
+
+    @Test
+    fun vectorPipelineRunsMicroTextAfterTransformSoCharHeightStaysPhysical() {
+        val base = VectorDocument(
+            name = "horiz",
+            polylines = listOf(Polyline(listOf(Point2D(10f, 50f), Point2D(90f, 50f)))),
+            bed = bed
+        )
+        val microParams = ParamValues().with(MicroTextFilter.charHeightParam.key, 2.5f)
+        val unscaled = VectorPipeline.compileDocument(
+            document = base,
+            config = config,
+            enableMicroText = true,
+            microTextParams = microParams
+        ).document.boundingBox()
+        val halfScaled = VectorPipeline.compileDocument(
+            document = base,
+            config = config,
+            transform = BedTransform(scale = 0.5f),
+            enableMicroText = true,
+            microTextParams = microParams
+        ).document.boundingBox()
+        val h1 = unscaled.maxYMm - unscaled.minYMm
+        val h2 = halfScaled.maxYMm - halfScaled.minYMm
+        assertEquals(h1, h2, 0.25f)
     }
 
     private fun assertAllPointsInBed(doc: VectorDocument) {

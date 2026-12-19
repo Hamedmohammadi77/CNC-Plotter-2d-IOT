@@ -1,7 +1,7 @@
 package com.plotter.app.ui.features.library
 
-import com.plotter.engine.BedTransform
 import com.plotter.engine.DocCompileOptions
+import com.plotter.engine.LuminanceImage
 import com.plotter.engine.PaperPreset
 import com.plotter.engine.ParamValues
 import com.plotter.engine.PluginCategory
@@ -37,7 +37,7 @@ data class SavedDesignMeta(
 
 @Serializable
 data class CompactPolyline(
-    val pts: List<Float> // flat [x0, y0, x1, y1, ...]
+    val pts: List<Float>
 )
 
 @Serializable
@@ -49,7 +49,7 @@ data class SavedDesignPreview(
 
 @Serializable
 data class SavedParamEntry(
-    val type: String, // "f", "i", "b", "s"
+    val type: String,
     val value: String
 )
 
@@ -71,6 +71,10 @@ data class SavedDesignDraft(
     val rdpEpsilonMm: Float = 0.15f,
     val enableAnamorphic: Boolean = false,
     val enableMicroText: Boolean = false,
+    val anamorphicParams: Map<String, SavedParamEntry> = emptyMap(),
+    val microTextParams: Map<String, SavedParamEntry> = emptyMap(),
+    val imageLabel: String? = null,
+    val hasImageFile: Boolean = false,
     val docTitle: String = "",
     val docText: String = "",
     val docPageIndex: Int = 0,
@@ -88,13 +92,6 @@ data class SavedDesignItem(
     val preview: SavedDesignPreview?
 )
 
-/**
- * File-backed local saved-designs store under `<rootDir>/<id>/`:
- *   - meta.json
- *   - preview.json (compact downsampled vector polylines, zero bitmap bloat)
- *   - draft.json (full editable Studio draft for reopen & re-edit)
- * Uses atomic temp-file + rename writes and skips corrupt directories gracefully.
- */
 class SavedDesignsStore(
     private val rootDir: File,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
@@ -137,7 +134,8 @@ class SavedDesignsStore(
         inkMm: Float,
         document: VectorDocument,
         draftPayload: SavedDesignDraft,
-        existingId: String? = null
+        existingId: String? = null,
+        image: LuminanceImage? = null
     ): SavedDesignItem = withContext(ioDispatcher) {
         val id = existingId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString().take(12)
         val dir = File(rootDir, id).apply { if (!exists()) mkdirs() }
@@ -157,10 +155,20 @@ class SavedDesignsStore(
             bedMaxYMm = document.bed.maxYMm
         )
         val preview = buildCompactPreview(document)
+        val imageFile = File(dir, IMAGE_FILENAME)
+        if (image != null) {
+            writeAtomicBytes(imageFile, image.toGrayscaleBytes())
+        } else if (imageFile.exists()) {
+            imageFile.delete()
+        }
+        val finalDraft = draftPayload.copy(
+            hasImageFile = image != null,
+            imageLabel = if (image != null) draftPayload.imageLabel else null
+        )
 
         writeAtomic(File(dir, "meta.json"), json.encodeToString(meta))
         writeAtomic(File(dir, "preview.json"), json.encodeToString(preview))
-        writeAtomic(File(dir, "draft.json"), json.encodeToString(draftPayload))
+        writeAtomic(File(dir, "draft.json"), json.encodeToString(finalDraft))
         _revision.update { it + 1 }
         SavedDesignItem(meta, preview)
     }
@@ -170,6 +178,14 @@ class SavedDesignsStore(
             val f = File(File(rootDir, id), "draft.json")
             if (!f.exists()) return@runCatching null
             json.decodeFromString<SavedDesignDraft>(f.readText())
+        }.getOrNull()
+    }
+
+    suspend fun loadImage(id: String): LuminanceImage? = withContext(ioDispatcher) {
+        runCatching {
+            val f = File(File(rootDir, id), IMAGE_FILENAME)
+            if (!f.exists()) return@runCatching null
+            LuminanceImage.fromGrayscaleBytes(f.readBytes())
         }.getOrNull()
     }
 
@@ -196,12 +212,16 @@ class SavedDesignsStore(
     }
 
     private fun writeAtomic(target: File, content: String) {
+        writeAtomicBytes(target, content.toByteArray(Charsets.UTF_8))
+    }
+
+    private fun writeAtomicBytes(target: File, bytes: ByteArray) {
         val parent = target.parentFile ?: return
         if (!parent.exists()) parent.mkdirs()
         val tmp = File(parent, "${target.name}.tmp")
-        tmp.writeText(content)
+        tmp.writeBytes(bytes)
         if (!tmp.renameTo(target)) {
-            target.writeText(content)
+            target.writeBytes(bytes)
             tmp.delete()
         }
     }
@@ -231,6 +251,8 @@ class SavedDesignsStore(
     }
 
     companion object {
+        private const val IMAGE_FILENAME = "image.lum"
+
         fun encodeParams(params: ParamValues): Map<String, SavedParamEntry> = buildMap {
             for ((k, v) in params.raw) {
                 when (v) {
@@ -277,9 +299,6 @@ class SavedDesignsStore(
                     }
                 }
             }
-
-        fun toSavedTransform(t: BedTransform): Triple<Float, Float, Float> =
-            Triple(t.scale, t.offsetXMm, t.offsetYMm)
 
         fun docOptionsFromSaved(d: SavedDesignDraft): DocCompileOptions = DocCompileOptions(
             fontHeightMm = d.docFontHeightMm,

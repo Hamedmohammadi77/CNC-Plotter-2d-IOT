@@ -22,6 +22,7 @@ import com.plotter.transport.StreamPhase
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -95,13 +96,13 @@ class LiveViewModel(
     private var overlayJob: Job? = null
 
     init {
-        rebuildOverlay()
+        ensureOverlayCompiled(debounceMs = 0L)
         viewModelScope.launch {
             session.state.collect { s ->
                 s.configReport?.config?.let { cfg ->
                     if (cfg != activeConfig) {
                         activeConfig = cfg
-                        rebuildOverlay()
+                        ensureOverlayCompiled(debounceMs = 150L)
                     }
                 }
                 _state.update {
@@ -115,7 +116,12 @@ class LiveViewModel(
             }
         }
         viewModelScope.launch {
-            draftHolder.draft.collect { rebuildOverlay() }
+            draftHolder.compiled.collect { cached ->
+                if (cached != null && cached.config == activeConfig) {
+                    overlayJob?.cancel()
+                    _state.update { it.copy(plannedDocument = cached.result.job.document) }
+                }
+            }
         }
         viewModelScope.launch {
             session.streamState.collect { phase ->
@@ -164,15 +170,28 @@ class LiveViewModel(
         }
     }
 
-    private fun rebuildOverlay() {
-        val d = draftHolder.draft.value
+    private fun ensureOverlayCompiled(debounceMs: Long) {
         val cfg = activeConfig
+        val initialDraft = draftHolder.draft.value
+        val cachedNow = draftHolder.compiled.value
+        if (cachedNow != null && cachedNow.draft == initialDraft && cachedNow.config == cfg) {
+            _state.update { it.copy(plannedDocument = cachedNow.result.job.document) }
+            return
+        }
         overlayJob?.cancel()
         overlayJob = viewModelScope.launch {
-            val doc = withContext(computeDispatcher) {
-                StudioCompiler.compile(d, cfg).job.document
+            if (debounceMs > 0L) delay(debounceMs)
+            val d = draftHolder.draft.value
+            val cachedAfter = draftHolder.compiled.value
+            if (cachedAfter != null && cachedAfter.draft == d && cachedAfter.config == cfg) {
+                _state.update { it.copy(plannedDocument = cachedAfter.result.job.document) }
+                return@launch
             }
-            _state.update { it.copy(plannedDocument = doc) }
+            val result = withContext(computeDispatcher) {
+                StudioCompiler.compile(d, cfg)
+            }
+            draftHolder.publishCompiled(d, cfg, result)
+            _state.update { it.copy(plannedDocument = result.job.document) }
         }
     }
 
