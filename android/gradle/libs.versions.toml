@@ -22,6 +22,7 @@ jts = "1.20.0"
 # Testing
 junit = "4.13.2"
 turbine = "1.2.1"
+haze = "1.7.3"
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
@@ -80,3 +81,4 @@ jts-core = { module = "org.locationtech.jts:jts-core", version.ref = "jts" }
 # Testing
 junit = { module = "junit:junit", version.ref = "junit" }
 turbine = { module = "app.cash.turbine:turbine", version.ref = "turbine" }
+haze = { module = "dev.chrisbanes.haze:haze", version.ref = "haze" }

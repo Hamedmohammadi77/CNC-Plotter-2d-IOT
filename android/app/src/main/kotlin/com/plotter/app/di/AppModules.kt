@@ -12,6 +12,7 @@ import com.plotter.app.ui.features.studio.StudioDraftHolder
 import com.plotter.app.ui.features.studio.StudioViewModel
 import com.plotter.app.ui.features.wifi.WifiSetupViewModel
 import com.plotter.app.ui.navigation.ShellViewModel
+import com.plotter.app.ui.theme.ThemePreferences
 import com.plotter.transport.AndroidMdnsDiscovery
 import com.plotter.transport.AndroidWifiNetworkBinder
 import com.plotter.transport.ConnectionPreferencesStore
@@ -37,6 +38,7 @@ val coreModule = module {
     single { FrameTapLogger() }
     single { LiveInkTracker() }
     single { ConnectionPreferencesStore(androidContext()) }
+    single { ThemePreferences(androidContext()) }
     single<ConnectionPrefsSource> { DataStoreConnectionPrefs(get()) }
     single { StudioDraftHolder() }
     single {
@@ -50,7 +52,7 @@ val coreModule = module {
 }
 
 val featureModule = module {
-    viewModel { ShellViewModel(get()) }
+    viewModel { ShellViewModel(get(), get()) }
     viewModel { HomeViewModel(get()) }
     viewModel { StudioViewModel(get(), get()) }
     viewModel { LiveViewModel(get(), get()) }

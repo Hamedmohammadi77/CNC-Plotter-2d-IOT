@@ -20,17 +20,17 @@ export function WireInspector({ entries, onClear }: { entries: WireLogEntry[]; o
       </h3>
       <div className="wire-list">
         {filtered.length === 0 ? (
-          <div className="mono" style={{ color: '#94a3b8' }}>Waiting for binary frames on :8080/ws...</div>
+          <div className="mono" style={{ color: 'var(--muted)' }}>Waiting for binary frames on :8080/ws...</div>
         ) : (
           filtered.map((e) => (
             <div key={e.id} className={`wire-item${e.crcValid ? '' : ' bad'}`}>
               <div className="row mono" style={{ justifyContent: 'space-between' }}>
-                <span style={{ color: !e.crcValid ? '#ef4444' : e.dir === 'RX' ? '#38bdf8' : '#22c55e', fontWeight: 700 }}>
+                <span style={{ color: !e.crcValid ? 'var(--err)' : e.dir === 'RX' ? 'var(--brass)' : 'var(--accent)', fontWeight: 700 }}>
                   {e.dir} {e.summary}
                 </span>
-                <span style={{ color: '#94a3b8' }}>{e.bytes}B {e.crcValid ? 'OK' : 'BAD CRC'}</span>
+                <span style={{ color: 'var(--muted)' }}>{e.bytes}B {e.crcValid ? 'OK' : 'BAD CRC'}</span>
               </div>
-              <div className="mono" style={{ color: '#64748b', wordBreak: 'break-all' }}>{e.hex}</div>
+              <div className="mono" style={{ color: 'var(--muted)', wordBreak: 'break-all' }}>{e.hex}</div>
             </div>
           ))
         )}

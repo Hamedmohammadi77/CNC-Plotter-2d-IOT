@@ -1,9 +1,9 @@
 package com.plotter.app.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,11 +13,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -27,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.plotter.app.ui.theme.AtelierTheme
 
 @Composable
 fun PanelCard(
@@ -35,27 +35,22 @@ fun PanelCard(
     trailing: @Composable () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        shape = RoundedCornerShape(14.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+    val c = AtelierTheme.colors
+    GlassCard(modifier = modifier) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                trailing()
-            }
-            content()
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = c.inkPrimary,
+                fontWeight = FontWeight.SemiBold
+            )
+            trailing()
         }
+        content()
     }
 }
 
@@ -67,7 +62,7 @@ fun StatusPill(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        modifier = modifier,
+        modifier = modifier.border(0.8.dp, contentColor.copy(alpha = 0.22f), RoundedCornerShape(999.dp)),
         color = containerColor,
         contentColor = contentColor,
         shape = RoundedCornerShape(999.dp)
@@ -76,7 +71,7 @@ fun StatusPill(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
         )
     }
 }
@@ -87,6 +82,7 @@ fun CoilLed(
     energized: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val c = AtelierTheme.colors
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
@@ -96,15 +92,12 @@ fun CoilLed(
             modifier = Modifier
                 .size(8.dp)
                 .clip(CircleShape)
-                .background(
-                    if (energized) MaterialTheme.colorScheme.tertiary
-                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
-                )
+                .background(if (energized) c.copper else c.inkSecondary.copy(alpha = 0.26f))
         )
         Text(
             text = axisLabel,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (energized) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
+            style = MaterialTheme.typography.labelSmall.merge(AtelierTheme.monoTabular),
+            color = if (energized) c.copper else c.inkSecondary
         )
     }
 }
@@ -116,17 +109,27 @@ fun ToggleRow(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val c = AtelierTheme.colors
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(10.dp))
             .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
             .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium)
-        Switch(checked = checked, onCheckedChange = null)
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = c.inkPrimary)
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = c.onAccentPrimary,
+                checkedTrackColor = c.accentPrimary,
+                uncheckedTrackColor = c.wellFill,
+                uncheckedBorderColor = c.glassBorderMid
+            )
+        )
     }
 }
