@@ -305,6 +305,16 @@ export class VirtualEsp32Machine {
     return [{ kind: 'close', code: 1001, reason: 'injected_disconnect' }];
   }
 
+  jogXY(dxMm: number, dyMm: number): void {
+    this.motion.manualJogXY(dxMm, dyMm, this.uptimeMs);
+  }
+
+  penToggle(): void {
+    if (this.motion.state !== SystemState.IDLE) return;
+    const action = this.mechanics.isPenDown ? SystemAction.PEN_UP : SystemAction.PEN_DOWN;
+    this.motion.handleSystem(action, 0, this.uptimeMs);
+  }
+
   pressKeypad(key: string): void {
     const st = this.motion.state;
     if (key === '#') {

@@ -87,6 +87,8 @@ export function startSimulator(): void {
         case 'corruptCrc': machine.corruptNextUpstreamCrc = true; break;
         case 'clearPaper': machine.motion.clearPaper(); break;
         case 'keypad': machine.pressKeypad(cmd.key); break;
+        case 'jogXY': machine.jogXY(cmd.dxMm, cmd.dyMm); break;
+        case 'penToggle': machine.penToggle(); break;
         case 'clearLog': monitor.clearWire(); break;
         case 'runFile': machine.httpRunFile(cmd.name, machine.settings.secretHex); break;
         case 'deleteFile': {
