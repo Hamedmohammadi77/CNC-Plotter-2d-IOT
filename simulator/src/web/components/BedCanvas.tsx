@@ -5,11 +5,13 @@ export function BedCanvas({
   snap,
   strokes,
   backlash,
+  isDark,
   onClear
 }: {
   snap: MonitorSnapshot;
   strokes: StrokeRecord[];
   backlash: BacklashMarker[];
+  isDark: boolean;
   onClear: () => void;
 }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
@@ -36,9 +38,18 @@ export function BedCanvas({
     const sx = (x: number) => pad + (x / mx) * pw;
     const sy = (y: number) => pad + ph - (y / my) * ph;
 
-    ctx.fillStyle = '#050a14';
+    const bg = isDark ? '#0d1116' : '#faf7f1';
+    const grid = isDark ? '#1c252e' : '#e4ddd1';
+    const tick = isDark ? '#d8a85c' : '#ae7e3a';
+    const ink = isDark ? '#4fbfa7' : '#1b5e52';
+    const inkHeavy = isDark ? '#f4f1ec' : '#1b1613';
+    const travel = isDark ? 'rgba(224, 148, 77, 0.55)' : 'rgba(184, 107, 43, 0.55)';
+    const penDownCol = isDark ? '#4fbfa7' : '#1b5e52';
+    const penUpCol = isDark ? '#e0944d' : '#b86b2b';
+
+    ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#1e293b';
+    ctx.strokeStyle = grid;
     ctx.lineWidth = 1;
     for (let gx = 0; gx <= mx + 0.01; gx += 10) {
       ctx.beginPath(); ctx.moveTo(sx(gx), pad); ctx.lineTo(sx(gx), pad + ph); ctx.stroke();
@@ -46,20 +57,30 @@ export function BedCanvas({
     for (let gy = 0; gy <= my + 0.01; gy += 10) {
       ctx.beginPath(); ctx.moveTo(pad, sy(gy)); ctx.lineTo(pad + pw, sy(gy)); ctx.stroke();
     }
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = grid;
+    ctx.lineWidth = 1.5;
     ctx.strokeRect(pad, pad, pw, ph);
+
+    const tl = 10;
+    ctx.strokeStyle = tick;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(pad, pad + tl); ctx.lineTo(pad, pad); ctx.lineTo(pad + tl, pad);
+    ctx.moveTo(pad + pw - tl, pad); ctx.lineTo(pad + pw, pad); ctx.lineTo(pad + pw, pad + tl);
+    ctx.moveTo(pad, pad + ph - tl); ctx.lineTo(pad, pad + ph); ctx.lineTo(pad + tl, pad + ph);
+    ctx.moveTo(pad + pw - tl, pad + ph); ctx.lineTo(pad + pw, pad + ph); ctx.lineTo(pad + pw, pad + ph - tl);
+    ctx.stroke();
 
     for (const s of strokes) {
       if (s.penDown) {
         const p = Math.min(1, Math.max(0, -s.zMm));
-        ctx.strokeStyle = p > 0.3 ? '#22c55e' : '#38bdf8';
+        ctx.strokeStyle = p > 0.35 ? inkHeavy : ink;
         ctx.lineWidth = 1.6 + p * 2.2;
         ctx.setLineDash([]);
         ctx.beginPath(); ctx.moveTo(sx(s.x1Mm), sy(s.y1Mm)); ctx.lineTo(sx(s.x2Mm), sy(s.y2Mm)); ctx.stroke();
       } else if (showTravel) {
-        ctx.strokeStyle = 'rgba(245, 158, 11, 0.45)';
-        ctx.lineWidth = 1;
+        ctx.strokeStyle = travel;
+        ctx.lineWidth = 1.2;
         ctx.setLineDash([5, 4]);
         ctx.beginPath(); ctx.moveTo(sx(s.x1Mm), sy(s.y1Mm)); ctx.lineTo(sx(s.x2Mm), sy(s.y2Mm)); ctx.stroke();
       }
@@ -67,7 +88,7 @@ export function BedCanvas({
     ctx.setLineDash([]);
 
     if (showBacklash) {
-      ctx.fillStyle = '#d946ef';
+      ctx.fillStyle = tick;
       for (const b of backlash) {
         ctx.beginPath(); ctx.arc(sx(b.xMm), sy(b.yMm), 2.5, 0, Math.PI * 2); ctx.fill();
       }
@@ -75,7 +96,7 @@ export function BedCanvas({
 
     const px = sx(Math.min(mx, Math.max(0, snap.xMm)));
     const py = sy(Math.min(my, Math.max(0, snap.yMm)));
-    const col = snap.penDown ? '#22c55e' : '#f59e0b';
+    const col = snap.penDown ? penDownCol : penUpCol;
     ctx.strokeStyle = col;
     ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.moveTo(px - 10, py); ctx.lineTo(px + 10, py); ctx.moveTo(px, py - 10); ctx.lineTo(px, py + 10); ctx.stroke();
@@ -83,7 +104,7 @@ export function BedCanvas({
     ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#fff';
     ctx.beginPath(); ctx.arc(px, py, 2, 0, Math.PI * 2); ctx.fill();
-  }, [snap, strokes, backlash, showTravel, showBacklash]);
+  }, [snap, strokes, backlash, showTravel, showBacklash, isDark]);
 
   const used = 32 - snap.freeSlots;
   return (

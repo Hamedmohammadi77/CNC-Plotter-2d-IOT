@@ -15,18 +15,22 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.plotter.app.ui.components.BrassPrimaryButton
 import com.plotter.app.ui.components.DigitalTwinCanvas
+import com.plotter.app.ui.components.GlassOutlinedButton
 import com.plotter.app.ui.components.PanelCard
+import com.plotter.app.ui.theme.AtelierTheme
 import com.plotter.protocol.PlotterAxis
 import com.plotter.protocol.ProtocolContract
 import com.plotter.protocol.SystemState
@@ -43,6 +47,7 @@ fun LiveRouteScreen(
     modifier: Modifier = Modifier,
     viewModel: LiveViewModel = koinViewModel()
 ) {
+    val c = AtelierTheme.colors
     val state by viewModel.state.collectAsStateWithLifecycle()
     val toolheadState = viewModel.toolhead.collectAsStateWithLifecycle()
     val inkState = viewModel.inkStrokes.collectAsStateWithLifecycle()
@@ -58,7 +63,7 @@ fun LiveRouteScreen(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = state.showPlanned, onClick = { viewModel.onAction(LiveAction.SetShowPlanned(!state.showPlanned)) }, label = { Text("Planned") })
                     FilterChip(selected = state.showTravel, onClick = { viewModel.onAction(LiveAction.SetShowTravel(!state.showTravel)) }, label = { Text("Travel") })
-                    OutlinedButton(onClick = { viewModel.onAction(LiveAction.ClearInk) }) { Text("Clear") }
+                    GlassOutlinedButton(label = "Clear", onClick = { viewModel.onAction(LiveAction.ClearInk) })
                 }
                 DigitalTwinCanvas(
                     bedMaxXMm = state.bedMaxXMm,
@@ -72,10 +77,10 @@ fun LiveRouteScreen(
                 StreamBanner(state.streamPhase)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (state.systemState == SystemState.STREAMING) {
-                        Button(onClick = { viewModel.onAction(LiveAction.Pause) }, modifier = Modifier.weight(1f)) { Text("Pause") }
+                        BrassPrimaryButton(label = "Pause", onClick = { viewModel.onAction(LiveAction.Pause) }, modifier = Modifier.weight(1f))
                     } else if (state.systemState == SystemState.HOLD_PAUSED) {
-                        Button(onClick = { viewModel.onAction(LiveAction.Resume) }, modifier = Modifier.weight(1f)) { Text("Resume") }
-                        OutlinedButton(onClick = { viewModel.onAction(LiveAction.Abort) }, modifier = Modifier.weight(1f)) { Text("Abort") }
+                        BrassPrimaryButton(label = "Resume", onClick = { viewModel.onAction(LiveAction.Resume) }, modifier = Modifier.weight(1f))
+                        GlassOutlinedButton(label = "Abort", onClick = { viewModel.onAction(LiveAction.Abort) }, modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -88,10 +93,10 @@ fun LiveRouteScreen(
                     }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Delay: ${state.jogDelayUs} us", style = MaterialTheme.typography.labelMedium)
+                    Text("Delay: ${state.jogDelayUs} us", style = MaterialTheme.typography.labelMedium.merge(AtelierTheme.monoTabular), color = c.inkPrimary)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Bypass Limits", style = MaterialTheme.typography.labelSmall)
-                        Switch(checked = state.bypassSoftLimits, onCheckedChange = { viewModel.onAction(LiveAction.SetBypassLimits(it)) }, modifier = Modifier.semantics { contentDescription = "Bypass Limits" })
+                        Text("Bypass Limits", style = MaterialTheme.typography.labelSmall, color = c.inkSecondary)
+                        Switch(checked = state.bypassSoftLimits, onCheckedChange = { viewModel.onAction(LiveAction.SetBypassLimits(it)) }, colors = SwitchDefaults.colors(checkedThumbColor = c.onAccentPrimary, checkedTrackColor = c.accentPrimary, uncheckedTrackColor = c.wellFill, uncheckedBorderColor = c.glassBorderMid), modifier = Modifier.semantics { contentDescription = "Bypass Limits" })
                     }
                 }
                 Slider(
@@ -117,13 +122,13 @@ fun LiveRouteScreen(
                     }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = { viewModel.onAction(LiveAction.SetZero(ZeroMask.XY)) }, enabled = idle) { Text("Zero XY") }
-                    OutlinedButton(onClick = { viewModel.onAction(LiveAction.SetZero(ZeroMask.ALL)) }, enabled = idle) { Text("Zero ALL") }
-                    OutlinedButton(onClick = { viewModel.onAction(LiveAction.Home(true)) }, enabled = idle) { Text("Home XYZ") }
-                    OutlinedButton(onClick = { viewModel.onAction(LiveAction.Deenergize) }, enabled = state.connected) { Text("Coils OFF") }
-                    OutlinedButton(onClick = { viewModel.onAction(LiveAction.PlayJingle(1)) }, enabled = idle) { Text("Jingle") }
+                    GlassOutlinedButton(label = "Zero XY", onClick = { viewModel.onAction(LiveAction.SetZero(ZeroMask.XY)) }, enabled = idle)
+                    GlassOutlinedButton(label = "Zero ALL", onClick = { viewModel.onAction(LiveAction.SetZero(ZeroMask.ALL)) }, enabled = idle)
+                    GlassOutlinedButton(label = "Home XYZ", onClick = { viewModel.onAction(LiveAction.Home(true)) }, enabled = idle)
+                    GlassOutlinedButton(label = "Coils OFF", onClick = { viewModel.onAction(LiveAction.Deenergize) }, enabled = state.connected)
+                    GlassOutlinedButton(label = "Jingle", onClick = { viewModel.onAction(LiveAction.PlayJingle(1)) }, enabled = idle)
                 }
-                state.banner?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+                state.banner?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.accentPrimary) }
             }
         }
     }
@@ -131,17 +136,18 @@ fun LiveRouteScreen(
 
 @Composable
 private fun StreamBanner(phase: StreamPhase) {
+    val c = AtelierTheme.colors
     when (phase) {
         StreamPhase.Idle -> Unit
         is StreamPhase.Streaming -> {
             val p = if (phase.totalCount > 0) phase.ackedCount.toFloat() / phase.totalCount else 0f
-            Text("${phase.jobName}: ${phase.ackedCount}/${phase.totalCount} acked", style = MaterialTheme.typography.labelSmall)
-            LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
+            Text("${phase.jobName}: ${phase.ackedCount}/${phase.totalCount} acked", style = MaterialTheme.typography.labelSmall.merge(AtelierTheme.monoTabular), color = c.inkPrimary)
+            LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth(), color = c.brass, trackColor = c.wellFill)
         }
-        is StreamPhase.Paused -> Text("Paused ${phase.jobName} (${phase.ackedCount}/${phase.totalCount})", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
-        is StreamPhase.WaitingReconnect -> Text("Waiting to reconnect (${phase.ackedCount}/${phase.totalCount})", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
-        is StreamPhase.Completed -> Text("Completed ${phase.jobName}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
-        is StreamPhase.BrownoutAborted -> Text("Brownout detected (boot changed). Re-zero.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-        is StreamPhase.Failed -> Text("Failed: ${phase.reason}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+        is StreamPhase.Paused -> Text("Paused ${phase.jobName} (${phase.ackedCount}/${phase.totalCount})", style = MaterialTheme.typography.labelSmall.merge(AtelierTheme.monoTabular), color = c.copper)
+        is StreamPhase.WaitingReconnect -> Text("Waiting to reconnect (${phase.ackedCount}/${phase.totalCount})", style = MaterialTheme.typography.labelSmall.merge(AtelierTheme.monoTabular), color = c.copper)
+        is StreamPhase.Completed -> Text("Completed ${phase.jobName}", style = MaterialTheme.typography.labelSmall, color = c.accentPrimary)
+        is StreamPhase.BrownoutAborted -> Text("Brownout detected (boot changed). Re-zero.", style = MaterialTheme.typography.labelSmall, color = c.stopRed)
+        is StreamPhase.Failed -> Text("Failed: ${phase.reason}", style = MaterialTheme.typography.labelSmall, color = c.stopRed)
     }
 }

@@ -7,25 +7,25 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.plotter.app.ui.components.BrassPrimaryButton
+import com.plotter.app.ui.components.DebossedWell
+import com.plotter.app.ui.components.GlassCard
+import com.plotter.app.ui.components.GlassOutlinedButton
 import com.plotter.app.ui.components.PanelCard
 import com.plotter.app.ui.components.StatusPill
+import com.plotter.app.ui.theme.AtelierTheme
 import com.plotter.transport.WireDirection
 import org.koin.androidx.compose.koinViewModel
 
@@ -34,6 +34,7 @@ fun DiagnosticsRouteScreen(
     modifier: Modifier = Modifier,
     viewModel: DiagnosticsViewModel = koinViewModel()
 ) {
+    val c = AtelierTheme.colors
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
@@ -45,27 +46,35 @@ fun DiagnosticsRouteScreen(
         item(key = "selftest") {
             PanelCard(title = "Protocol Self-Test") {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = viewModel::runSelfTest, enabled = !state.isTesting, modifier = Modifier.weight(1f)) {
-                        Text(if (state.isTesting) "Running..." else "Run Self-Test")
-                    }
-                    OutlinedButton(onClick = viewModel::ping, enabled = state.connected) { Text("Ping") }
+                    BrassPrimaryButton(
+                        label = if (state.isTesting) "Running..." else "Run Self-Test",
+                        onClick = viewModel::runSelfTest,
+                        enabled = !state.isTesting,
+                        modifier = Modifier.weight(1f)
+                    )
+                    GlassOutlinedButton(label = "Ping", onClick = viewModel::ping, enabled = state.connected)
                 }
-                state.banner?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+                state.banner?.let { Text(it, style = MaterialTheme.typography.bodySmall.merge(AtelierTheme.monoTabular), color = c.accentPrimary) }
                 state.report?.let { r ->
-                    Surface(color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    DebossedWell(cornerRadius = 12.dp, contentPadding = PaddingValues(10.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(r.targetLabel, style = MaterialTheme.typography.labelMedium)
+                                Text(r.targetLabel, style = MaterialTheme.typography.labelMedium.merge(AtelierTheme.monoTabular), color = c.inkPrimary)
                                 StatusPill(
                                     if (r.allPassed) "PASS" else "FAIL",
-                                    if (r.allPassed) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
-                                    if (r.allPassed) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onError
+                                    if (r.allPassed) c.accentPrimary.copy(alpha = 0.2f) else c.stopRed.copy(alpha = 0.2f),
+                                    if (r.allPassed) c.accentPrimary else c.stopRed
                                 )
                             }
-                            for (c in r.checks) {
-                                Text("[${if (c.passed) "OK" else "FAIL"}] ${c.name}: ${c.detail}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
+                            for (chk in r.checks) {
+                                Text(
+                                    "[${if (chk.passed) "OK" else "FAIL"}] ${chk.name}: ${chk.detail}",
+                                    style = MaterialTheme.typography.labelSmall.merge(AtelierTheme.monoTabular),
+                                    color = if (chk.passed) c.inkPrimary else c.stopRed
+                                )
                             }
-                            OutlinedButton(
+                            GlassOutlinedButton(
+                                label = "Share Report",
                                 onClick = {
                                     val i = Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
@@ -74,7 +83,7 @@ fun DiagnosticsRouteScreen(
                                     context.startActivity(Intent.createChooser(i, "Share Report"))
                                 },
                                 modifier = Modifier.fillMaxWidth()
-                            ) { Text("Share Report") }
+                            )
                         }
                     }
                 }
@@ -83,27 +92,30 @@ fun DiagnosticsRouteScreen(
         item(key = "filter_bar") {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 FilterChip(selected = state.hideNoise, onClick = viewModel::toggleHideNoise, label = { Text("Hide 20Hz") })
-                OutlinedButton(onClick = viewModel::clearLog) { Text("Clear Log") }
+                GlassOutlinedButton(label = "Clear Log", onClick = viewModel::clearLog)
             }
         }
         items(state.entries, key = { it.id }) { e ->
-            Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.extraSmall, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(8.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(
-                            "${e.direction.name} ${e.summary}",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = when {
-                                !e.crcValid -> MaterialTheme.colorScheme.error
-                                e.direction == WireDirection.TX -> MaterialTheme.colorScheme.primary
-                                else -> MaterialTheme.colorScheme.secondary
-                            }
-                        )
-                        Text("${e.byteCount}B", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Text(e.rawHex, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, maxLines = 2, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            GlassCard(cornerRadius = 12.dp, contentPadding = PaddingValues(9.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(
+                        "${e.direction.name} ${e.summary}",
+                        style = MaterialTheme.typography.labelSmall.merge(AtelierTheme.monoTabular),
+                        fontWeight = FontWeight.SemiBold,
+                        color = when {
+                            !e.crcValid -> c.stopRed
+                            e.direction == WireDirection.TX -> c.brass
+                            else -> c.accentPrimary
+                        }
+                    )
+                    Text("${e.byteCount}B", style = MaterialTheme.typography.labelSmall.merge(AtelierTheme.monoTabular), color = c.inkSecondary)
                 }
+                Text(
+                    e.rawHex,
+                    style = MaterialTheme.typography.labelSmall.merge(AtelierTheme.monoTabular),
+                    maxLines = 2,
+                    color = c.inkSecondary
+                )
             }
         }
     }

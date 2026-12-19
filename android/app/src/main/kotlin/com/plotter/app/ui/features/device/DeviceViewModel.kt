@@ -87,6 +87,7 @@ class DeviceViewModel(
     fun setPort(v: String) = _state.update { it.copy(portText = v.filter(Char::isDigit)) }
     fun setSecret(v: String) = _state.update { it.copy(secretHex = v.trim()) }
     fun fillSoftAp() = _state.update { it.copy(host = TransportModuleInfo.DEFAULT_SOFTAP_HOST, portText = "8080") }
+    fun fillHotspotSim() = _state.update { it.copy(host = "192.168.137.1", portText = "8080") }
     fun fillEmulator() = _state.update { it.copy(host = TransportModuleInfo.DEFAULT_EMULATOR_HOST, portText = "8080") }
     fun openQr() = _state.update { it.copy(showQrScanner = true) }
     fun closeQr() = _state.update { it.copy(showQrScanner = false) }

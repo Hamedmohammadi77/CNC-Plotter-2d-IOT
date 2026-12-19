@@ -32,3 +32,6 @@ Thumbs.db
 .env
 *.local
 **/bin/
+test-artifacts-main/
+simulator/.vite/
+CNC-Plotter-2d-IOT_context.txt
