@@ -115,6 +115,42 @@ export class VirtualMotionEngine {
     return ErrorCode.NONE;
   }
 
+  manualJogXY(dxMm: number, dyMm: number, nowMs: number): boolean {
+    if (this.state !== SystemState.IDLE || this.activeExec) return false;
+    const fx = Math.round(Math.min(327.66, Math.max(-327.67, dxMm)) * 100);
+    const fy = Math.round(Math.min(327.66, Math.max(-327.67, dyMm)) * 100);
+    const rawX = this.mechanics.stepsX + this.mechanics.axisMmToSteps(PlotterAxis.X, fx);
+    const rawY = this.mechanics.stepsY + this.mechanics.axisMmToSteps(PlotterAxis.Y, fy);
+    const tx = this.clamp(PlotterAxis.X, rawX, false);
+    const ty = this.clamp(PlotterAxis.Y, rawY, false);
+    const sx = tx - this.mechanics.stepsX;
+    const sy = ty - this.mechanics.stepsY;
+    if (sx === 0 && sy === 0) return false;
+    const px = this.mechanics.currentXFixed;
+    const py = this.mechanics.currentYFixed;
+    const fired = this.mechanics.moveSteps(sx, sy, 0, nowMs);
+    for (const ev of fired) {
+      this.backlashMarkers.push({ xMm: px / 100, yMm: py / 100, axis: ev.axis, steps: ev.steps });
+      if (this.backlashMarkers.length > MAX_BACKLASH_MARKERS) this.backlashMarkers.shift();
+    }
+    const nx = this.mechanics.currentXFixed;
+    const ny = this.mechanics.currentYFixed;
+    if (px !== nx || py !== ny) {
+      this.strokes.push({
+        x1Mm: px / 100,
+        y1Mm: py / 100,
+        x2Mm: nx / 100,
+        y2Mm: ny / 100,
+        zMm: this.mechanics.currentZFixed / 100,
+        penDown: this.mechanics.isPenDown && !this.isDryRunActive,
+        seqId: this.lastAckSeq
+      });
+      if (this.strokes.length > MAX_STROKES) this.strokes.shift();
+      this.strokeRevision++;
+    }
+    return true;
+  }
+
   requestGotoMm(xMm: number, yMm: number): boolean {
     if (this.state !== SystemState.IDLE || this.pendingImm || this.activeExec) return false;
     const fx = Math.round(Math.min(327.66, Math.max(-327.67, xMm)) * 100);

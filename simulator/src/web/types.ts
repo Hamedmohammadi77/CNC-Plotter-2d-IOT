@@ -90,4 +90,6 @@ export type MonitorCommand =
   | { cmd: 'keypad'; key: string }
   | { cmd: 'clearLog' }
   | { cmd: 'deleteFile'; name: string }
-  | { cmd: 'runFile'; name: string };
+  | { cmd: 'runFile'; name: string }
+  | { cmd: 'jogXY'; dxMm: number; dyMm: number }
+  | { cmd: 'penToggle' };

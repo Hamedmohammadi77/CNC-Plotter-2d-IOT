@@ -26,7 +26,7 @@ export function FaultPanel({ snap, send }: { snap: MonitorSnapshot; send: (c: Mo
         <button className="btn" onClick={() => send({ cmd: 'corruptCrc' })}>Corrupt CRC</button>
       </div>
       {snap.errorName !== 'NONE' && <div className="pill err">ERR: {snap.errorName}</div>}
-      {snap.lastChiptune && <div className="mono" style={{ color: '#94a3b8' }}>Last Jingle ID: {snap.lastChiptune.id}</div>}
+      {snap.lastChiptune && <div className="mono" style={{ color: 'var(--muted)' }}>Last Jingle ID: {snap.lastChiptune.id}</div>}
     </div>
   );
 }
