@@ -5,7 +5,6 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -27,7 +26,6 @@ private val Context.plotterConnectionDataStore: DataStore<Preferences> by prefer
 )
 
 data class SavedConnectionConfig(
-    val useSimulator: Boolean = true,
     val host: String = TransportModuleInfo.DEFAULT_SOFTAP_HOST,
     val port: Int = TransportModuleInfo.DEFAULT_PORT,
     val secretHex: String? = null
@@ -37,7 +35,6 @@ class ConnectionPreferencesStore(context: Context) {
     private val dataStore = context.applicationContext.plotterConnectionDataStore
 
     private object Keys {
-        val USE_SIMULATOR = booleanPreferencesKey("use_simulator")
         val LAST_HOST = stringPreferencesKey("last_host")
         val LAST_PORT = intPreferencesKey("last_port")
         val ENCRYPTED_SECRET = stringPreferencesKey("encrypted_secret_b64")
@@ -50,7 +47,6 @@ class ConnectionPreferencesStore(context: Context) {
         .map { prefs ->
             val encSecret = prefs[Keys.ENCRYPTED_SECRET]
             SavedConnectionConfig(
-                useSimulator = prefs[Keys.USE_SIMULATOR] ?: true,
                 host = prefs[Keys.LAST_HOST] ?: TransportModuleInfo.DEFAULT_SOFTAP_HOST,
                 port = prefs[Keys.LAST_PORT] ?: TransportModuleInfo.DEFAULT_PORT,
                 secretHex = encSecret?.let(::decryptSecret)
@@ -59,7 +55,6 @@ class ConnectionPreferencesStore(context: Context) {
 
     suspend fun save(config: SavedConnectionConfig) {
         dataStore.edit { prefs ->
-            prefs[Keys.USE_SIMULATOR] = config.useSimulator
             prefs[Keys.LAST_HOST] = config.host
             prefs[Keys.LAST_PORT] = config.port
             val encrypted = config.secretHex?.takeIf { it.isNotBlank() }?.let(::encryptSecret)

@@ -4,23 +4,11 @@ import com.plotter.protocol.DeviceInfoDto
 import com.plotter.protocol.PltFileEntryDto
 import kotlinx.coroutines.flow.Flow
 
-sealed interface PlotterTarget {
-    val secretHex: String?
-
-    data class Simulator(override val secretHex: String? = null) : PlotterTarget
-
-    data class RealDevice(
-        val host: String = TransportModuleInfo.DEFAULT_SOFTAP_HOST,
-        val port: Int = TransportModuleInfo.DEFAULT_PORT,
-        override val secretHex: String? = null
-    ) : PlotterTarget
-}
-
-enum class SimSpeed(val multiplier: Int, val label: String) {
-    REAL_1X(1, "1x Real"),
-    FAST_10X(10, "10x Fast"),
-    INSTANT(200, "Instant")
-}
+data class PlotterTarget(
+    val host: String = TransportModuleInfo.DEFAULT_SOFTAP_HOST,
+    val port: Int = TransportModuleInfo.DEFAULT_PORT,
+    val secretHex: String? = null
+)
 
 sealed interface TransportEvent {
     data object Opened : TransportEvent

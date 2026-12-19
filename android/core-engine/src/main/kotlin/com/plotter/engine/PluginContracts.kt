@@ -1,5 +1,12 @@
 package com.plotter.engine
 
+enum class PluginCategory(val label: String) {
+    CALIBRATION("Calibration"),
+    GENERATIVE("Generative"),
+    IMAGE_CV("Image / CV"),
+    TEXT("Text")
+}
+
 sealed interface ParamSpec {
     val key: String
     val label: String
@@ -63,6 +70,8 @@ interface VectorGeneratorPlugin {
     val id: String
     val displayName: String
     val description: String
+    val category: PluginCategory
+        get() = PluginCategory.CALIBRATION
     val parameters: List<ParamSpec>
     fun generate(bed: BedBounds, params: ParamValues = ParamValues()): VectorDocument
 }

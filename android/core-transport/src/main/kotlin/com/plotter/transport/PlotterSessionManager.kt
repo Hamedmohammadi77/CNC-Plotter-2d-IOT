@@ -27,7 +27,6 @@ import com.plotter.protocol.SystemPayload
 import com.plotter.protocol.TelemetryPayload
 import com.plotter.protocol.UpstreamMessage
 import com.plotter.protocol.WifiConfigPayload
-import com.plotter.simulator.VirtualStroke
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -54,7 +53,7 @@ sealed interface ConnectionStatus {
 }
 
 data class PlotterSessionState(
-    val target: PlotterTarget = PlotterTarget.Simulator(),
+    val target: PlotterTarget = PlotterTarget(),
     val connectionStatus: ConnectionStatus = ConnectionStatus.Disconnected,
     val telemetry: TelemetryPayload? = null,
     val configReport: ConfigReportPayload? = null,
@@ -91,10 +90,10 @@ data class ProtocolSelfTestReport(
 }
 
 class PlotterSessionManager(
-    val simulatorTransport: SimulatorTransport,
-    private val realTransport: PlotterTransport,
+    private val transport: PlotterTransport,
     val frameTap: FrameTapLogger,
     private val scope: CoroutineScope,
+    private val inkTracker: LiveInkTracker = LiveInkTracker(),
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val nonceGenerator: () -> Long = { SecureRandom().nextInt().toLong() and 0xFFFFFFFFL },
     private val keepaliveIntervalMs: Long = ProtocolContract.KEEPALIVE_INTERVAL_MS
@@ -107,7 +106,7 @@ class PlotterSessionManager(
 
     val streamState: StateFlow<StreamPhase> = streamController.state
     val wireLog: StateFlow<List<WireFrameEntry>> = frameTap.entries
-    val inkStrokes: StateFlow<List<VirtualStroke>> = simulatorTransport.inkStrokes
+    val inkStrokes: StateFlow<List<LiveStroke>> = inkTracker.strokes
 
     private val ackEvents = MutableSharedFlow<CmdAckPayload>(extraBufferCapacity = 64)
     private val pongEvents = MutableSharedFlow<PongPayload>(extraBufferCapacity = 32)
@@ -118,9 +117,8 @@ class PlotterSessionManager(
     private var keepaliveJob: Job? = null
     private var streamJob: Job? = null
 
-    private fun activeTransport(target: PlotterTarget = _state.value.target): PlotterTransport = when (target) {
-        is PlotterTarget.Simulator -> simulatorTransport
-        is PlotterTarget.RealDevice -> realTransport
+    fun clearInk() {
+        inkTracker.clear()
     }
 
     fun selectTarget(target: PlotterTarget) {
@@ -132,6 +130,7 @@ class PlotterSessionManager(
 
     fun connect(target: PlotterTarget = _state.value.target) {
         disconnectInternal(notifyStreamDisconnect = false)
+        inkTracker.resetCursor()
         _state.update {
             it.copy(
                 target = target,
@@ -140,7 +139,6 @@ class PlotterSessionManager(
                 pingRttMs = null
             )
         }
-        val transport = activeTransport(target)
         sessionJob = scope.launch {
             transport.openSession(target).collect { event ->
                 when (event) {
@@ -156,6 +154,7 @@ class PlotterSessionManager(
                     is TransportEvent.BinaryMessage -> handleUpstreamBytes(target, event.bytes)
                     is TransportEvent.Closed -> {
                         stopKeepalive()
+                        inkTracker.resetCursor()
                         streamController.onDisconnected()
                         val errMsg = if (event.code == ProtocolContract.WS_CLOSE_CLIENT_BUSY) {
                             "Device busy (another client active)"
@@ -174,6 +173,7 @@ class PlotterSessionManager(
                     }
                     is TransportEvent.Failure -> {
                         stopKeepalive()
+                        inkTracker.resetCursor()
                         streamController.onDisconnected()
                         _state.update {
                             it.copy(
@@ -190,6 +190,7 @@ class PlotterSessionManager(
 
     fun disconnect() {
         disconnectInternal(notifyStreamDisconnect = true)
+        inkTracker.resetCursor()
         _state.update {
             it.copy(
                 connectionStatus = ConnectionStatus.Disconnected,
@@ -207,7 +208,6 @@ class PlotterSessionManager(
         }
         sessionJob?.cancel()
         sessionJob = null
-        val transport = activeTransport()
         scope.launch { transport.closeSession() }
     }
 
@@ -235,8 +235,7 @@ class PlotterSessionManager(
         when (msg) {
             is UpstreamMessage.AuthChallenge -> {
                 _state.update { it.copy(connectionStatus = ConnectionStatus.Authenticating) }
-                val secretHex = target.secretHex
-                val secretBytes = secretHex?.let(PlotterAuth::parseHexSecret)
+                val secretBytes = target.secretHex?.let(PlotterAuth::parseHexSecret)
                 if (secretBytes == null) {
                     val err = "Auth required: scan QR or enter 32-hex secret"
                     _state.update { it.copy(connectionStatus = ConnectionStatus.Error(err), lastErrorMessage = err) }
@@ -266,6 +265,7 @@ class PlotterSessionManager(
                 startKeepalive()
             }
             is UpstreamMessage.Telemetry -> {
+                inkTracker.record(msg.payload)
                 _state.update { it.copy(telemetry = msg.payload) }
                 telemetryEvents.tryEmit(msg.payload)
             }
@@ -300,7 +300,7 @@ class PlotterSessionManager(
 
     private suspend fun sendRaw(bytes: ByteArray): Boolean {
         frameTap.record(WireDirection.TX, bytes)
-        return activeTransport().sendBinary(bytes)
+        return transport.sendBinary(bytes)
     }
 
     private suspend fun sendMessage(message: DownstreamMessage): Boolean =
@@ -408,39 +408,28 @@ class PlotterSessionManager(
     }
 
     suspend fun probeDeviceInfo(target: PlotterTarget = _state.value.target): HttpResult<DeviceInfoDto> {
-        val res = activeTransport(target).getDeviceInfo(target)
+        val res = transport.getDeviceInfo(target)
         if (res is HttpResult.Success) {
             _state.update { it.copy(lastDeviceInfo = res.data) }
         }
         return res
     }
 
-    suspend fun listFlashFiles(): HttpResult<List<PltFileEntryDto>> {
-        val target = _state.value.target
-        return activeTransport(target).listFiles(target)
-    }
+    suspend fun listFlashFiles(): HttpResult<List<PltFileEntryDto>> =
+        transport.listFiles(_state.value.target)
 
-    suspend fun uploadPltFile(name: String, bytes: ByteArray): HttpResult<Unit> {
-        val target = _state.value.target
-        return activeTransport(target).uploadFile(target, name, bytes)
-    }
+    suspend fun uploadPltFile(name: String, bytes: ByteArray): HttpResult<Unit> =
+        transport.uploadFile(_state.value.target, name, bytes)
 
-    suspend fun deleteFlashFile(name: String): HttpResult<Unit> {
-        val target = _state.value.target
-        return activeTransport(target).deleteFile(target, name)
-    }
+    suspend fun deleteFlashFile(name: String): HttpResult<Unit> =
+        transport.deleteFile(_state.value.target, name)
 
-    suspend fun runFlashFile(name: String): HttpResult<Unit> {
-        val target = _state.value.target
-        return activeTransport(target).runFile(target, name)
-    }
+    suspend fun runFlashFile(name: String): HttpResult<Unit> =
+        transport.runFile(_state.value.target, name)
 
     suspend fun runProtocolSelfTest(): ProtocolSelfTestReport {
         val target = _state.value.target
-        val targetLabel = when (target) {
-            is PlotterTarget.Simulator -> "Virtual ESP32 Simulator (${simulatorTransport.profile.value.name})"
-            is PlotterTarget.RealDevice -> "${target.host}:${target.port}"
-        }
+        val targetLabel = "${target.host}:${target.port}"
         val checks = mutableListOf<SelfTestCheck>()
 
         val crcOk = Crc8.compute("123456789".toByteArray(Charsets.US_ASCII)) == 0xF4.toByte() &&
@@ -469,8 +458,7 @@ class PlotterSessionManager(
             }
         )
 
-        val connected = _state.value.connectionStatus == ConnectionStatus.Connected
-        if (!connected) {
+        if (_state.value.connectionStatus != ConnectionStatus.Connected) {
             checks.add(SelfTestCheck("Live WebSocket Checks", false, "Not connected"))
             return ProtocolSelfTestReport(targetLabel, checks)
         }

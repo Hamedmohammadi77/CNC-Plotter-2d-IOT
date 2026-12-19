@@ -47,7 +47,7 @@ class OkHttpPlotterTransportTest {
                 .body("""{"name":"cnc-plotter","fw_version":131072,"protocol_version":1,"boot_id":77,"auth_required":true,"wifi_mode":0,"ip":"192.168.4.1","free_heap":220000,"fs_free_bytes":900000}""")
                 .build()
         )
-        val target = PlotterTarget.RealDevice(server.hostName, server.port)
+        val target = PlotterTarget(server.hostName, server.port)
         val result = transport.getDeviceInfo(target)
         assertTrue(result is HttpResult.Success)
         val info = (result as HttpResult.Success).data
@@ -65,14 +65,14 @@ class OkHttpPlotterTransportTest {
         server.enqueue(MockResponse.Builder().code(200).body("""{"ok":true}""").build())
 
         val secret = "A8F4B92C11E03D7A9C44B20F6E81A5C3"
-        val unauthTarget = PlotterTarget.RealDevice(server.hostName, server.port, secretHex = null)
+        val unauthTarget = PlotterTarget(server.hostName, server.port, secretHex = null)
         val fail = transport.listFiles(unauthTarget)
         assertTrue(fail is HttpResult.Failure)
         assertEquals(401, (fail as HttpResult.Failure).statusCode)
         assertEquals("unauthorized", fail.message)
 
         val payload = byteArrayOf(0x50, 0x4C, 0x54, 0x31, 0x01, 0x00)
-        val authTarget = PlotterTarget.RealDevice(server.hostName, server.port, secretHex = secret)
+        val authTarget = PlotterTarget(server.hostName, server.port, secretHex = secret)
         val ok = transport.uploadFile(authTarget, "box.plt", payload)
         assertTrue(ok is HttpResult.Success)
 
@@ -99,7 +99,7 @@ class OkHttpPlotterTransportTest {
                 .build()
         )
 
-        val target = PlotterTarget.RealDevice(server.hostName, server.port)
+        val target = PlotterTarget(server.hostName, server.port)
         val pingBytes = MessageCodec.encode(DownstreamMessage.Ping(PingPayload(9L, 123L)))
         transport.openSession(target).test {
             assertEquals(TransportEvent.Opened, awaitItem())

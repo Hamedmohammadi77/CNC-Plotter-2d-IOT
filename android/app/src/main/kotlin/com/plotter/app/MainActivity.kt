@@ -4,7 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import com.plotter.app.ui.PlotterAppShell
+import com.plotter.app.ui.navigation.PlotterAppShell
 import com.plotter.app.ui.theme.PlotterTheme
 
 class MainActivity : ComponentActivity() {

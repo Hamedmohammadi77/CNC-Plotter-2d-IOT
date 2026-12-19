@@ -1,13 +1,20 @@
 # Android Application (`android/`)
 
-Mobile brain for `CNC-Plotter-2d-IOT` (app module structure TBD).
+4-module Kotlin/Compose client for `CNC-Plotter-2d-IOT` (frozen `api/` v1.1, zero in-app simulator).
 
-## Specifications
+## Modules
+- `:core-protocol` — v1.1 binary codec, CRC-8, HMAC-SHA256, QR `PLT1`, `.plt` (pure JVM).
+- `:core-engine` — plugin generators (`PluginCategory`), JTS filters, `VectorPipeline` (pure JVM).
+- `:core-transport` — `OkHttpPlotterTransport`, Wi-Fi socket binder, mDNS, `LiveInkTracker`, `PlotterSessionManager`.
+- `:app` — M3 Compose UI, Koin `4.2.2`, 5-slot bottom bar (center `Home`) + `ModalNavigationDrawer`.
 
-- [`docs/04_ANDROID_CORE_SPEC.md`](docs/04_ANDROID_CORE_SPEC.md) -- Clean Architecture + MVI, discovery, streaming, Digital Twin UI.
-- [`docs/05_MATH_ALGORITHMS.md`](docs/05_MATH_ALGORITHMS.md) -- TSP, Squiggle, FDoG, FMM, RDP, anti-smudge, Z-pressure.
-- [`docs/06_ADVANCED_ENGINES_AND_EXTENSIONS.md`](docs/06_ADVANCED_ENGINES_AND_EXTENSIONS.md) -- Hedcut, String Art, LIC, Anamorphic, Micro-Text, Cursive, ONNX, Bi-Arc, AR alignment, QR/HMAC, recovery.
+## Docs
+- [`docs/ARCHITECTURE_V2.md`](docs/ARCHITECTURE_V2.md) — module map, navigation, MVP fixes, extension guide.
+- [`docs/05_MATH_ALGORITHMS.md`](docs/05_MATH_ALGORITHMS.md) — generative art & kinematics reference.
+- [`docs/06_ADVANCED_ENGINES_AND_EXTENSIONS.md`](docs/06_ADVANCED_ENGINES_AND_EXTENSIONS.md) — Phase 4+ art engines.
+- [`../api/PROTOCOL_SPEC.md`](../api/PROTOCOL_SPEC.md) — canonical frozen v1.1 wire contract.
 
-## Wire Contract
-
-Implement networking strictly against frozen [`api/PROTOCOL_SPEC.md`](../api/PROTOCOL_SPEC.md) (v1.1) and [`docs/PARALLEL_DEV_GUIDE.md`](../docs/PARALLEL_DEV_GUIDE.md).
+## Verify
+```powershell
+.\gradlew.bat testDebugUnitTest assembleDebug
+```

@@ -23,8 +23,5 @@ private val PlotterDarkColors = darkColorScheme(
 
 @Composable
 fun PlotterTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = PlotterDarkColors,
-        content = content
-    )
+    MaterialTheme(colorScheme = PlotterDarkColors, content = content)
 }

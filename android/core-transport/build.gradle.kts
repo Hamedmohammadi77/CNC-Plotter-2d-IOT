@@ -19,7 +19,6 @@ android {
 
 dependencies {
     api(project(":core-protocol"))
-    api(project(":core-simulator"))
 
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.android)

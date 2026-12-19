@@ -24,6 +24,5 @@ rootProject.name = "CncPlotterAndroid"
 
 include(":app")
 include(":core-protocol")
-include(":core-simulator")
 include(":core-engine")
 include(":core-transport")

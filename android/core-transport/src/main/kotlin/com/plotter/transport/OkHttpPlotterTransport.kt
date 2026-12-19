@@ -38,16 +38,9 @@ class OkHttpPlotterTransport(
     private val activeSocket = AtomicReference<WebSocket?>(null)
 
     override fun openSession(target: PlotterTarget): Flow<TransportEvent> = callbackFlow {
-        val device = target as? PlotterTarget.RealDevice
-        if (device == null) {
-            trySend(TransportEvent.Failure("Expected RealDevice target"))
-            close()
-            return@callbackFlow
-        }
-
         val client = resolveClient()
         val request = Request.Builder()
-            .url("ws://${device.host}:${device.port}/ws")
+            .url("ws://${target.host}:${target.port}/ws")
             .build()
 
         val ws = client.newWebSocket(
@@ -96,10 +89,8 @@ class OkHttpPlotterTransport(
     }
 
     override suspend fun getDeviceInfo(target: PlotterTarget): HttpResult<DeviceInfoDto> {
-        val device = target as? PlotterTarget.RealDevice
-            ?: return HttpResult.Failure(null, "Expected RealDevice target")
         val req = Request.Builder()
-            .url("http://${device.host}:${device.port}/api/info")
+            .url("http://${target.host}:${target.port}/api/info")
             .get()
             .build()
         return executeJson(req) {
@@ -108,11 +99,9 @@ class OkHttpPlotterTransport(
     }
 
     override suspend fun listFiles(target: PlotterTarget): HttpResult<List<PltFileEntryDto>> {
-        val device = target as? PlotterTarget.RealDevice
-            ?: return HttpResult.Failure(null, "Expected RealDevice target")
         val req = Request.Builder()
-            .url("http://${device.host}:${device.port}/api/files")
-            .applyAuth(device.secretHex)
+            .url("http://${target.host}:${target.port}/api/files")
+            .applyAuth(target.secretHex)
             .get()
             .build()
         return executeJson(req) {
@@ -125,36 +114,30 @@ class OkHttpPlotterTransport(
         name: String,
         pltBytes: ByteArray
     ): HttpResult<Unit> {
-        val device = target as? PlotterTarget.RealDevice
-            ?: return HttpResult.Failure(null, "Expected RealDevice target")
         val encoded = URLEncoder.encode(name, Charsets.UTF_8.name())
         val req = Request.Builder()
-            .url("http://${device.host}:${device.port}/api/files?name=$encoded")
-            .applyAuth(device.secretHex)
+            .url("http://${target.host}:${target.port}/api/files?name=$encoded")
+            .applyAuth(target.secretHex)
             .post(pltBytes.toRequestBody(OCTET_STREAM))
             .build()
         return executeUnit(req)
     }
 
     override suspend fun deleteFile(target: PlotterTarget, name: String): HttpResult<Unit> {
-        val device = target as? PlotterTarget.RealDevice
-            ?: return HttpResult.Failure(null, "Expected RealDevice target")
         val encoded = URLEncoder.encode(name, Charsets.UTF_8.name())
         val req = Request.Builder()
-            .url("http://${device.host}:${device.port}/api/files?name=$encoded")
-            .applyAuth(device.secretHex)
+            .url("http://${target.host}:${target.port}/api/files?name=$encoded")
+            .applyAuth(target.secretHex)
             .delete()
             .build()
         return executeUnit(req)
     }
 
     override suspend fun runFile(target: PlotterTarget, name: String): HttpResult<Unit> {
-        val device = target as? PlotterTarget.RealDevice
-            ?: return HttpResult.Failure(null, "Expected RealDevice target")
         val encoded = URLEncoder.encode(name, Charsets.UTF_8.name())
         val req = Request.Builder()
-            .url("http://${device.host}:${device.port}/api/files/run?name=$encoded")
-            .applyAuth(device.secretHex)
+            .url("http://${target.host}:${target.port}/api/files/run?name=$encoded")
+            .applyAuth(target.secretHex)
             .post(ByteArray(0).toRequestBody(null))
             .build()
         return executeUnit(req)
