@@ -11,14 +11,29 @@ object DiagnosticPatternRegistry {
         StressSpiralPattern
     )
 
+    val imageGenerators: List<ImageVectorPlugin> = listOf(
+        AmFmSquigglePlugin
+    )
+
+    val allGenerators: List<VectorGeneratorPlugin> = generators + imageGenerators
+
     val filters: List<VectorFilterPlugin> = listOf(
         BedClipFilter,
         RdpSimplifyFilter
     )
 
-    fun generatorById(id: String): VectorGeneratorPlugin? = generators.firstOrNull { it.id == id }
+    val allFilters: List<VectorFilterPlugin> = filters + listOf(
+        AntiSmudgeSortFilter
+    )
 
-    fun filterById(id: String): VectorFilterPlugin? = filters.firstOrNull { it.id == id }
+    fun generatorById(id: String): VectorGeneratorPlugin? = allGenerators.firstOrNull { it.id == id }
+
+    fun imageGeneratorById(id: String): ImageVectorPlugin? = imageGenerators.firstOrNull { it.id == id }
+
+    fun generatorsFor(category: PluginCategory): List<VectorGeneratorPlugin> =
+        allGenerators.filter { it.category == category }
+
+    fun filterById(id: String): VectorFilterPlugin? = allFilters.firstOrNull { it.id == id }
 
     fun calculateCalibratedStepsPerMmX100(
         currentStepsX100: Int,

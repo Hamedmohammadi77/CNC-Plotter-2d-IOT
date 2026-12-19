@@ -24,6 +24,7 @@ import com.plotter.protocol.PongPayload
 import com.plotter.protocol.ProtocolContract
 import com.plotter.protocol.SystemAction
 import com.plotter.protocol.SystemPayload
+import com.plotter.protocol.SystemState
 import com.plotter.protocol.TelemetryPayload
 import com.plotter.protocol.UpstreamMessage
 import com.plotter.protocol.WifiConfigPayload
@@ -266,6 +267,7 @@ class PlotterSessionManager(
             }
             is UpstreamMessage.Telemetry -> {
                 inkTracker.record(msg.payload)
+                if (msg.payload.state != SystemState.STREAMING) inkTracker.flush()
                 _state.update { it.copy(telemetry = msg.payload) }
                 telemetryEvents.tryEmit(msg.payload)
             }
