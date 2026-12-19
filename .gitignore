@@ -31,3 +31,4 @@ captures/
 Thumbs.db
 .env
 *.local
+**/bin/
