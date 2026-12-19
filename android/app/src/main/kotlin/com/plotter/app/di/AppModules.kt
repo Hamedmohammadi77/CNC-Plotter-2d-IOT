@@ -8,6 +8,8 @@ import com.plotter.app.ui.features.diagnostics.DiagnosticsViewModel
 import com.plotter.app.ui.features.home.HomeViewModel
 import com.plotter.app.ui.features.library.LibraryViewModel
 import com.plotter.app.ui.features.live.LiveViewModel
+import com.plotter.app.ui.features.studio.AndroidImageLuminanceLoader
+import com.plotter.app.ui.features.studio.LuminanceImageLoader
 import com.plotter.app.ui.features.studio.StudioDraftHolder
 import com.plotter.app.ui.features.studio.StudioViewModel
 import com.plotter.app.ui.features.wifi.WifiSetupViewModel
@@ -40,6 +42,7 @@ val coreModule = module {
     single { ConnectionPreferencesStore(androidContext()) }
     single { ThemePreferences(androidContext()) }
     single<ConnectionPrefsSource> { DataStoreConnectionPrefs(get()) }
+    single<LuminanceImageLoader> { AndroidImageLuminanceLoader(androidContext()) }
     single { StudioDraftHolder() }
     single {
         PlotterSessionManager(
@@ -54,7 +57,7 @@ val coreModule = module {
 val featureModule = module {
     viewModel { ShellViewModel(get(), get()) }
     viewModel { HomeViewModel(get()) }
-    viewModel { StudioViewModel(get(), get()) }
+    viewModel { StudioViewModel(get(), get(), get()) }
     viewModel { LiveViewModel(get(), get()) }
     viewModel { LibraryViewModel(get(), get()) }
     viewModel { DeviceViewModel(get(), get(), get(), get()) }

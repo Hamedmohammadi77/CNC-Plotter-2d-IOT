@@ -4,10 +4,9 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.plotter.app.ui.components.ToolheadPos
+import com.plotter.app.ui.features.studio.StudioCompiler
 import com.plotter.app.ui.features.studio.StudioDraftHolder
-import com.plotter.engine.DiagnosticPatternRegistry
 import com.plotter.engine.VectorDocument
-import com.plotter.engine.VectorPipeline
 import com.plotter.protocol.ConfigPayload
 import com.plotter.protocol.JogFlags
 import com.plotter.protocol.JogPayload
@@ -160,10 +159,7 @@ class LiveViewModel(
     }
 
     private fun rebuildOverlay() {
-        val d = draftHolder.draft.value
-        val plugin = DiagnosticPatternRegistry.generatorById(d.patternId)
-            ?: DiagnosticPatternRegistry.generators.first()
-        val job = VectorPipeline.compile(plugin, d.params, activeConfig, d.enableBedClip, d.clipMarginMm, d.enableRdp, d.rdpEpsilonMm)
+        val job = StudioCompiler.compile(draftHolder.draft.value, activeConfig)
         _state.update { it.copy(plannedDocument = job.document) }
     }
 

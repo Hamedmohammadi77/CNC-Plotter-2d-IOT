@@ -3,10 +3,9 @@ package com.plotter.app.ui.features.library
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.plotter.app.ui.features.studio.StudioCompiler
 import com.plotter.app.ui.features.studio.StudioDraftHolder
-import com.plotter.engine.DiagnosticPatternRegistry
 import com.plotter.engine.VectorCompiler
-import com.plotter.engine.VectorPipeline
 import com.plotter.protocol.ConfigPayload
 import com.plotter.protocol.PltFileCodec
 import com.plotter.protocol.PltFileEntryDto
@@ -39,7 +38,7 @@ class LibraryViewModel(
     val state: StateFlow<LibraryState> = _state.asStateFlow()
     private var activeConfig: ConfigPayload = ConfigPayload.default()
     private var customFilename = false
-    private var lastPatternId = ""
+    private var lastSuggested = ""
 
     init {
         viewModelScope.launch {
@@ -55,17 +54,16 @@ class LibraryViewModel(
         }
         viewModelScope.launch {
             draftHolder.draft.collect { d ->
-                val name = DiagnosticPatternRegistry.generatorById(d.patternId)?.displayName ?: d.patternId
-                val patternChanged = d.patternId != lastPatternId
-                if (patternChanged) {
-                    lastPatternId = d.patternId
+                val suggested = StudioCompiler.suggestedName(d)
+                val changed = suggested != lastSuggested
+                if (changed) {
+                    lastSuggested = suggested
                     customFilename = false
                 }
-                val suggested = "${d.patternId}.plt"
                 _state.update { cur ->
-                    val nextFile = if (patternChanged && !customFilename) suggested else cur.uploadFilename
+                    val nextFile = if (changed && !customFilename) suggested else cur.uploadFilename
                     cur.copy(
-                        activePatternLabel = name,
+                        activePatternLabel = StudioCompiler.activeLabel(d),
                         uploadFilename = nextFile,
                         isFilenameValid = PltFileCodec.isValidFilename(nextFile)
                     )
@@ -97,11 +95,9 @@ class LibraryViewModel(
             return
         }
         val d = draftHolder.draft.value
-        val plugin = DiagnosticPatternRegistry.generatorById(d.patternId)
-            ?: DiagnosticPatternRegistry.generators.first()
-        val job = VectorPipeline.compile(plugin, d.params, activeConfig, d.enableBedClip, d.clipMarginMm, d.enableRdp, d.rdpEpsilonMm)
+        val job = StudioCompiler.compile(d, activeConfig)
         if (job.motions.isEmpty()) {
-            _state.update { it.copy(banner = "Nothing to upload (pattern clipped empty)") }
+            _state.update { it.copy(banner = "Nothing to upload (design empty)") }
             return
         }
         val bytes = VectorCompiler.toPltBytes(job)
