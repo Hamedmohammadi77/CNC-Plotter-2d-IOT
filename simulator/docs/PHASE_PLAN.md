@@ -1,0 +1,6 @@
+# Redesign Phase Plan (Status)
+
+- [x] **Phase 1 — `simulator/`:** All-TS Node + React/Vite ESP32-S3 v1.1 endpoint (`:8080`) + monitor (`:8081` / `:5173`), disk-backed `.plt`, live `PLT1` QR, keypad, faults, `GET /api/goto`, `bounds_x`/`bounds_y` parity, `Content-Length`/`Connection: close`, dynamic Hotspot IP ranking.
+- [x] **Phase 2 — `android/` UX & Extensibility:** Removed `:core-simulator`, added `LiveInkTracker`, `ModalNavigationDrawer` + 5-slot center-`Home` bottom bar, `VectorPipeline`, `StudioDraftHolder`, UTF-8 Wi-Fi validation, `ON_RESUME` QR perm refresh, `ToggleRow` a11y, pen-safe first `RAPID_MOVE`.
+- [x] **Phase 3 — Cleanup & PR:** Verified on SM-G990E (7/7 self-test, 0 PID errors) & Vitest (6/6), removed `E:\plotter-sim` worktree & `feat/windows-simulator`, gitignored `**/bin/`, opened PR #5, wrote `android/docs/HANDOFF.md`.
+- [ ] **Phase 4 — Milestone 2:** See `android/docs/HANDOFF.md` (`PickVisualMedia`, Squiggle/TSP/FDoG/FMM/Cursive, `LiveInkTracker` throttling, category tabs, physical ESP32-S3 smoke test).

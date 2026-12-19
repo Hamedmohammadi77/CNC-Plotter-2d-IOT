@@ -1,0 +1,1 @@
+# Keep Plotter protocol and serialization models intact if minification is enabled later.

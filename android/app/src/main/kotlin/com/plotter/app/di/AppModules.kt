@@ -1,0 +1,64 @@
+package com.plotter.app.di
+
+import com.plotter.app.ui.features.calibration.CalibrationViewModel
+import com.plotter.app.ui.features.device.ConnectionPrefsSource
+import com.plotter.app.ui.features.device.DataStoreConnectionPrefs
+import com.plotter.app.ui.features.device.DeviceViewModel
+import com.plotter.app.ui.features.diagnostics.DiagnosticsViewModel
+import com.plotter.app.ui.features.home.HomeViewModel
+import com.plotter.app.ui.features.library.LibraryViewModel
+import com.plotter.app.ui.features.live.LiveViewModel
+import com.plotter.app.ui.features.studio.StudioDraftHolder
+import com.plotter.app.ui.features.studio.StudioViewModel
+import com.plotter.app.ui.features.wifi.WifiSetupViewModel
+import com.plotter.app.ui.navigation.ShellViewModel
+import com.plotter.transport.AndroidMdnsDiscovery
+import com.plotter.transport.AndroidWifiNetworkBinder
+import com.plotter.transport.ConnectionPreferencesStore
+import com.plotter.transport.FrameTapLogger
+import com.plotter.transport.LiveInkTracker
+import com.plotter.transport.OkHttpPlotterTransport
+import com.plotter.transport.PlotterDiscovery
+import com.plotter.transport.PlotterSessionManager
+import com.plotter.transport.PlotterTransport
+import com.plotter.transport.WifiSocketFactoryProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import org.koin.android.ext.koin.androidContext
+import org.koin.core.module.dsl.viewModel
+import org.koin.dsl.module
+
+val coreModule = module {
+    single<CoroutineScope> { CoroutineScope(SupervisorJob() + Dispatchers.Default) }
+    single<WifiSocketFactoryProvider> { AndroidWifiNetworkBinder(androidContext()) }
+    single<PlotterDiscovery> { AndroidMdnsDiscovery(androidContext()) }
+    single<PlotterTransport> { OkHttpPlotterTransport(wifiProvider = get()) }
+    single { FrameTapLogger() }
+    single { LiveInkTracker() }
+    single { ConnectionPreferencesStore(androidContext()) }
+    single<ConnectionPrefsSource> { DataStoreConnectionPrefs(get()) }
+    single { StudioDraftHolder() }
+    single {
+        PlotterSessionManager(
+            transport = get(),
+            frameTap = get(),
+            scope = get(),
+            inkTracker = get()
+        )
+    }
+}
+
+val featureModule = module {
+    viewModel { ShellViewModel(get()) }
+    viewModel { HomeViewModel(get()) }
+    viewModel { StudioViewModel(get(), get()) }
+    viewModel { LiveViewModel(get(), get()) }
+    viewModel { LibraryViewModel(get(), get()) }
+    viewModel { DeviceViewModel(get(), get(), get(), get()) }
+    viewModel { CalibrationViewModel(get()) }
+    viewModel { DiagnosticsViewModel(get()) }
+    viewModel { WifiSetupViewModel(get()) }
+}
+
+val appModules = listOf(coreModule, featureModule)
