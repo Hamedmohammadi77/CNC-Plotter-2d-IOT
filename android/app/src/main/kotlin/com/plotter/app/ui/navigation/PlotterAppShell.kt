@@ -234,8 +234,10 @@ fun PlotterAppShell(
                             icon = { Icon(item.icon, contentDescription = item.label) },
                             selected = selected,
                             onClick = {
-                                scope.launch { drawerState.close() }
-                                navController.navigate(item.route) { launchSingleTop = true }
+                                scope.launch {
+                                    drawerState.close()
+                                    navController.navigate(item.route) { launchSingleTop = true }
+                                }
                             },
                             colors = NavigationDrawerItemDefaults.colors(
                                 selectedContainerColor = c.accentPrimary.copy(alpha = 0.16f),
