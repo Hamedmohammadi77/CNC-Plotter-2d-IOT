@@ -112,13 +112,13 @@ object LatexMathEngine {
             }
 
             is MathNode.Frac -> {
-                val subH = (h * 0.78f).coerceAtLeast(1.8f)
+                val subH = (h * 0.74f).coerceAtLeast(1.65f)
                 val numM = renderNode(node.num, 0f, 0f, subH, bold)
                 val denM = renderNode(node.den, 0f, 0f, subH, bold)
                 val padX = h * 0.28f
                 val barW = max(numM.width, denM.width) + padX * 2f
-                val axisY = by + h * 0.42f
-                val gap = h * 0.24f
+                val axisY = by + h * 0.38f
+                val gap = h * 0.18f
 
                 val numBaseline = axisY + gap + numM.descent
                 val denBaseline = axisY - gap - denM.ascent

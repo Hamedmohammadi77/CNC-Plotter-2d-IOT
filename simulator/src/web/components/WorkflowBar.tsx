@@ -1,4 +1,4 @@
-const STAGES = ['DISCONNECTED', 'CONNECTED', 'AUTH', 'READY', 'STREAMING', 'PAUSED', 'COMPLETE', 'ESTOP', 'FAULT'];
+const STAGES = ['DISCONNECTED', 'CONNECTED', 'PAIRING', 'AUTH', 'READY', 'STREAMING', 'PAUSED', 'CALIBRATING', 'COMPLETE', 'ESTOP', 'FAULT'];
 
 export function WorkflowBar({ stage }: { stage: string }) {
   return (

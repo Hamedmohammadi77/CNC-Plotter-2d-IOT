@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
@@ -10,14 +10,24 @@ import { listLanIpv4s } from './networkInfo.ts';
 
 const MAX_BODY = 1_048_576;
 
-function sendJson(res: http.ServerResponse, status: number, body: string): void {
+export function corsHeadersForOrigin(origin: string | undefined): Record<string, string> {
+  if (origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin.trim())) {
+    return {
+      'Access-Control-Allow-Origin': origin.trim(),
+      'Vary': 'Origin',
+      'Access-Control-Allow-Headers': 'Content-Type, X-Plotter-Auth',
+      'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS'
+    };
+  }
+  return {};
+}
+
+function sendJson(res: http.ServerResponse, status: number, body: string, origin?: string): void {
   res.writeHead(status, {
     'Content-Type': 'application/json',
     'Content-Length': String(Buffer.byteLength(body)),
     'Connection': 'close',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type, X-Plotter-Auth',
-    'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS'
+    ...corsHeadersForOrigin(origin)
   });
   res.end(body);
 }
@@ -52,10 +62,20 @@ export function startSimulator(): void {
     monitor?.pushWire(dir, msgType, summary, toHexUpper(raw), crcValid, raw.length);
   });
 
-  for (const name of readdirSync(pltDir)) {
-    if (!name.endsWith('.plt')) continue;
-    const bytes = new Uint8Array(readFileSync(path.join(pltDir, name)));
-    machine.storage.seedFile(name, bytes);
+  try {
+    for (const name of readdirSync(pltDir)) {
+      if (!name.endsWith('.plt')) continue;
+      try {
+        const bytes = new Uint8Array(readFileSync(path.join(pltDir, name)));
+        const metaPath = path.join(pltDir, name.slice(0, -4) + '.meta');
+        const metaRaw = existsSync(metaPath) ? readFileSync(metaPath, 'utf8') : undefined;
+        machine.storage.seedFile(name, bytes, metaRaw);
+      } catch (e) {
+        console.warn(`Skipping unreadable gallery file "${name}":`, e);
+      }
+    }
+  } catch (e) {
+    console.warn('Unable to scan data/plt directory:', e);
   }
 
   let activeWs: WebSocket | null = null;
@@ -90,10 +110,22 @@ export function startSimulator(): void {
         case 'jogXY': machine.jogXY(cmd.dxMm, cmd.dyMm); break;
         case 'penToggle': machine.penToggle(); break;
         case 'clearLog': monitor.clearWire(); break;
-        case 'runFile': machine.httpRunFile(cmd.name, machine.settings.secretHex); break;
+        case 'resetPairing': dispatchEvents(machine.resetPairing()); break;
+        case 'setDebugTelem': machine.debugTelemEnabled = cmd.enabled; break;
+        case 'setCalFaults': machine.setCalFaults(cmd.patch); break;
+        case 'resetCalFaults': machine.resetCalFaults(); break;
+        case 'pressButton': machine.pressPhysicalButton(cmd.btn); break;
+        case 'setCswshVulnerable': monitor.cswshVulnerable = cmd.enabled; break;
+        case 'runFile':
+          if (!machine.authRequired || machine.isPaired) machine.httpRunFile(cmd.name, machine.activeSecretHex);
+          break;
         case 'deleteFile': {
-          const out = machine.httpDeleteFile(cmd.name, machine.settings.secretHex);
-          if (out.deleted) rmSync(path.join(pltDir, cmd.name), { force: true });
+          if (machine.authRequired && !machine.isPaired) break;
+          const out = machine.httpDeleteFile(cmd.name, machine.activeSecretHex);
+          if (out.deleted) {
+            rmSync(path.join(pltDir, cmd.name), { force: true });
+            rmSync(path.join(pltDir, cmd.name.slice(0, -4) + '.meta'), { force: true });
+          }
           break;
         }
       }
@@ -102,12 +134,10 @@ export function startSimulator(): void {
   );
 
   const server = http.createServer(async (req, res) => {
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Headers': 'Content-Type, X-Plotter-Auth',
-        'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS'
-      });
+      const cors = corsHeadersForOrigin(origin);
+      res.writeHead(Object.keys(cors).length > 0 ? 204 : 403, cors);
       res.end();
       return;
     }
@@ -115,45 +145,61 @@ export function startSimulator(): void {
     const auth = typeof req.headers['x-plotter-auth'] === 'string' ? req.headers['x-plotter-auth'] : undefined;
 
     if (req.method === 'GET' && url.pathname === '/api/info') {
-      const r = machine.httpGetInfo();
-      sendJson(res, r.status, r.body);
+      const r = machine.httpGetInfo(auth);
+      sendJson(res, r.status, r.body, origin);
       return;
     }
     if (req.method === 'GET' && url.pathname === '/api/goto') {
       const r = machine.httpGoto(url.searchParams.get('x'), url.searchParams.get('y'), auth);
-      sendJson(res, r.status, r.body);
+      sendJson(res, r.status, r.body, origin);
       return;
     }
     if (req.method === 'GET' && url.pathname === '/api/files') {
-      const r = machine.httpListFiles(auth);
-      sendJson(res, r.status, r.body);
+      const includeMeta = url.searchParams.get('meta') === '1';
+      const r = machine.httpListFiles(auth, includeMeta);
+      sendJson(res, r.status, r.body, origin);
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/api/files/meta') {
+      const body = await readBody(req);
+      if (!body) {
+        sendJson(res, 400, '{"error":"invalid_meta"}', origin);
+        return;
+      }
+      const name = url.searchParams.get('name');
+      const out = machine.httpUploadMeta(name, body, auth);
+      if (out.savedMeta && name) writeFileSync(path.join(pltDir, name.slice(0, -4) + '.meta'), out.savedMeta, 'utf8');
+      sendJson(res, out.res.status, out.res.body, origin);
       return;
     }
     if (req.method === 'POST' && url.pathname === '/api/files') {
       const body = await readBody(req);
       if (!body) {
-        sendJson(res, 400, '{"error":"invalid_upload"}');
+        sendJson(res, 400, '{"error":"invalid_upload"}', origin);
         return;
       }
       const name = url.searchParams.get('name');
       const out = machine.httpUploadFile(name, body, auth);
       if (out.saved && name) writeFileSync(path.join(pltDir, name), out.saved);
-      sendJson(res, out.res.status, out.res.body);
+      sendJson(res, out.res.status, out.res.body, origin);
       return;
     }
     if (req.method === 'DELETE' && url.pathname === '/api/files') {
       const name = url.searchParams.get('name');
       const out = machine.httpDeleteFile(name, auth);
-      if (out.deleted && name) rmSync(path.join(pltDir, name), { force: true });
-      sendJson(res, out.res.status, out.res.body);
+      if (out.deleted && name) {
+        rmSync(path.join(pltDir, name), { force: true });
+        rmSync(path.join(pltDir, name.slice(0, -4) + '.meta'), { force: true });
+      }
+      sendJson(res, out.res.status, out.res.body, origin);
       return;
     }
     if (req.method === 'POST' && url.pathname === '/api/files/run') {
       const r = machine.httpRunFile(url.searchParams.get('name'), auth);
-      sendJson(res, r.status, r.body);
+      sendJson(res, r.status, r.body, origin);
       return;
     }
-    sendJson(res, 404, '{"error":"not_found"}');
+    sendJson(res, 404, '{"error":"not_found"}', origin);
   });
 
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 4096 });
@@ -185,10 +231,10 @@ export function startSimulator(): void {
   });
 
   server.listen(8080, '0.0.0.0', () => {
-    console.log(`ESP32-S3 Simulator endpoint: ws://${initialIp}:8080/ws`);
-    console.log('Android Emulator endpoint:   ws://10.0.2.2:8080/ws');
-    console.log('Monitor WS:                  ws://127.0.0.1:8081');
-    console.log('React Dashboard:             http://localhost:5173');
+    console.log(`ESP32-S3 Simulator v2 endpoint: ws://${initialIp}:8080/ws`);
+    console.log('Android Emulator endpoint:      ws://10.0.2.2:8080/ws');
+    console.log('Monitor WS:                     ws://127.0.0.1:8081');
+    console.log('React Dashboard:                http://localhost:5173');
   });
 
   let tickCount = 0;

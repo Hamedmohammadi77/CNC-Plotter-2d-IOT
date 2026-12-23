@@ -1,4 +1,4 @@
-> **Canonical Contract Notice (v1.1):** Phase 4/5 extension ideas only. For QR pairing (`PLT1|...`), offline HMAC challenge-response, binary framing, and `.plt` files, strictly follow [`api/PROTOCOL_SPEC.md`](../../api/PROTOCOL_SPEC.md) (supersedes the draft QR/timestamp/16-byte snippets below).
+> **Canonical Contract Notice (v2):** Phase 4/5 extension ideas only. For QR pairing (`PLT1|...`), offline HMAC challenge-response, binary framing, and `.plt` files, strictly follow [`api/PROTOCOL_SPEC.md`](../../api/PROTOCOL_SPEC.md) (supersedes the draft QR/timestamp/16-byte snippets below).
 
 # 06_ADVANCED_ENGINES_AND_EXTENSIONS.md
 # Master Specification: Advanced Generative Engines, Physical UX, Security & Recovery

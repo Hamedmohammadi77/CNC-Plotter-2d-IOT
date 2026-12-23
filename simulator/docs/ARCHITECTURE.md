@@ -1,30 +1,14 @@
-# Windows ESP32-S3 Simulator & Monitor (`simulator/`)
+# Windows ESP32-S3 Simulator v2 & 5-Page Showcase (`simulator/`)
 
-All-TS virtual ESP32-S3 exposing frozen `api/PROTOCOL_SPEC.md` v1.1 + `GET /api/goto` (`5dcb59d`).
+All-TS virtual ESP32-S3 implementing `api/PROTOCOL_SPEC.md` `PROTOCOL_VERSION = 2`.
 
-## Dual-Port Design
-- **ESP32 Endpoint (`0.0.0.0:8080`)**: `/ws` (single-client binary WS), `/api/info`, `/api/goto?x=&y=`, `/api/files`, `/api/files/run`. Zero simulator code needed in Android.
-- **Monitor Channel (`127.0.0.1:8081`)**: Separate WS feeding React dashboard (`http://localhost:5173`) so monitoring never trips `WS 4001`.
+## Dual-Port Hardened Design
+- **ESP32 Endpoint (`0.0.0.0:8080`)**: `/ws` (single-client binary WS), `/api/info` (minimized pre-auth), `/api/goto?x=&y=`, `/api/files[?meta=1]`, `/api/files/meta`, `/api/files/run`. CORS restricted to localhost origins.
+- **Monitor Channel (`127.0.0.1:8081`)**: Enforces localhost `Origin` check (with `CSWSH` demo toggle in `Security Lab`).
 
-## Android Connection Targets
-| Client | Host | Port |
-|---|---|---|
-| Android Emulator | `10.0.2.2` | `8080` |
-| Phone on same Wi-Fi | PC LAN IP shown in UI | `8080` |
-| Auth `FULL` profile | Scan live `PLT1|...` QR on Virtual TFT | `8080` |
-
-## Parity Rules
-- LE structs, CRC-8/SMBUS (`0x07`/`0x00`), HMAC-SHA256 (`challenge_le[8] || nonce_le[4]`).
-- `MSG_MOTION` sends **no ACK on success** (progress via 20 Hz `MSG_TELEMETRY.last_ack_seq`).
-- Evicts stale socket if unauthenticated or silent `>3000ms`; else `CMD_ACK(CLIENT_BUSY)` + close `4001`.
-- Comm timeout `3000ms` pauses + lifts pen + latches `ERR_COMM_TIMEOUT`.
-- `HOME`/`END_JOB`: Z up -> settle -> X=0 -> Y=0 -> optional Z=0 -> de-energize.
-- `.plt` files persist on disk in `simulator/data/plt/`.
-- Auth parity: `lastUsedNonce` is kept across disconnects (matching `esp32/firmware/src/auth_session.cpp`), so re-using the exact prior client nonce on reconnect returns `REPLAYED_NONCE`.
-
-## Layout & Extension
-- `src/protocol/`: pure v1.1 codecs + golden vector tests (`protocol.test.ts`).
-- `src/machine/`: pure `VirtualEsp32Machine` (`mechanics`, `authSession`, `storage`, `motionEngine`) + `machine.test.ts`.
-- `src/server/`: `esp32Server` (`:8080`), `monitorHub` (`:8081`), `networkInfo`.
-- `src/web/`: modular React panels (`WorkflowBar`, `BedCanvas`, `VirtualTft`, `FaultPanel`, `WireInspector`, `StoragePanel`).
-- Extend: add fault in `monitorHub.ts` + button in `FaultPanel.tsx`; add endpoint in `esp32Server.ts`.
+## 5 Showcase Pages
+1. **`3D Twin` (Live paired to Android):** Physical vs commanded gantry, 4 corner `CAL|120x120` QRs, `Electrical Flow` & `Data Flow` 3D overlays (lightweight under software GL), `Debug Telemetry (0x87)`, fake calibration fault injection, plus badged *"Simulated / Future HW Plan"* showcase (`ST7735` 6-page menu, dual-mode `HW-504` + `MODE` pod + long-press `SW`, `4x4` keypad, `4` tactile buttons, `GPIO 38` RGB LED).
+2. **`Pipeline Story` (Standalone + Live):** 11-stage animated trace with built-in 8-packet house job (`Play/Pause/Step/Speed`) and live Android mode.
+3. **`Security Lab` (Standalone):** Passive `ws://` vs AEAD view, `HMAC-SHA256` Byte X-Ray + constant-time compare, `TOFU` vs hijacker vs hardcoded-key, 64-nonce `Replay`, `5x Brute-Force`, `Bit-Flip` vs `Tamper+CRC-8`, unauth `E-STOP`, and `CSWSH` toggle.
+4. **`IR Lab` (Standalone):** Preprocessing/stemmer, gap-encoded inverted index + Boolean merge, `TF-IDF + Cosine` 2D vector angle view, `Levenshtein` DP matrix, and 8-algorithm image ranker.
+5. **`Circuits Lab` (Standalone):** Parametric `RC/RLC/Op-Amp/Thevenin` (`Bode/Step/Phasor`) + `.plt` export/upload, `ULN2003` `V_CE(sat)` & flyback, `500 ms` coil cutoff, `1000 uF` brownout droop, and `ADC1` keypad tolerance demo.

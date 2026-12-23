@@ -5,10 +5,12 @@ import org.junit.Test
 
 class ProtocolScaffoldTest {
     @Test
-    fun frozenContractConstantsMatchV11() {
-        assertEquals(1, ProtocolContract.PROTOCOL_VERSION)
+    fun contractConstantsMatchV2() {
+        assertEquals(2, ProtocolContract.PROTOCOL_VERSION)
         assertEquals(0xAA55, ProtocolContract.MAGIC_DOWNSTREAM)
         assertEquals(0xBB55, ProtocolContract.MAGIC_UPSTREAM)
         assertEquals(32, ProtocolContract.RING_BUFFER_CAPACITY)
+        assertEquals(64, ProtocolContract.AUTH_NONCE_WINDOW)
+        assertEquals(200L, ProtocolContract.DEBUG_TELEM_INTERVAL_MS)
     }
 }

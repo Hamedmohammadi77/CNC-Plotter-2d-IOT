@@ -15,24 +15,20 @@ import com.plotter.app.ui.theme.AtelierTheme
 @Composable
 fun GuideScreen(modifier: Modifier = Modifier) {
     val c = AtelierTheme.colors
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    LazyColumn(modifier = modifier.fillMaxSize(), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item(key = "endpoints") {
-            PanelCard(title = "Connection Endpoints") {
-                Text("Real ESP32 SoftAP: 192.168.4.1:8080 (open AP)", style = MaterialTheme.typography.bodySmall.merge(AtelierTheme.monoTabular), color = c.inkPrimary)
+            PanelCard(title = "Connection (Protocol v2 + TOFU)") {
+                Text("Real ESP32 SoftAP: 192.168.4.1:8080 (WPA2-PSK)", style = MaterialTheme.typography.bodySmall.merge(AtelierTheme.monoTabular), color = c.inkPrimary)
                 Text("Phone -> Sim Hotspot: 192.168.137.1:8080", style = MaterialTheme.typography.bodySmall.merge(AtelierTheme.monoTabular), color = c.inkPrimary)
                 Text("Emulator -> Windows Sim: 10.0.2.2:8080", style = MaterialTheme.typography.bodySmall.merge(AtelierTheme.monoTabular), color = c.inkPrimary)
-                Text("Direct Wi-Fi socket binding bypasses active TUN VPNs on local 192.168.x.x networks.", style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)
+                Text("First connect automatically generates a 128-bit owner secret stored in ESP32 NVS + Android Keystore (AES-256-GCM).", style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)
             }
         }
         item(key = "sim") {
             PanelCard(title = "Windows Simulator Workflow") {
                 Text("1. Run simulator/start.bat on Windows.", style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)
-                Text("2. Select CORE (open) or FULL (scan QR on PC screen).", style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)
-                Text("3. Monitor TX/RX frames, backlash dots, and LittleFS in React (:5173).", style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)
+                Text("2. Tap Auto Connect in Device tab (zero password).", style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)
+                Text("3. Enable Developer Mode in drawer for wire tap, telemetry charts, IR weights, and manual config.", style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)
             }
         }
     }

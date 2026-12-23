@@ -80,7 +80,7 @@ fun DigitalTwinCanvas(
     showTravelLines: Boolean,
     toolheadProvider: () -> ToolheadPos,
     inkStrokesProvider: () -> List<LiveStroke>,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier.fillMaxWidth(),
     enablePanZoom: Boolean = true,
     plannedStrokeWidthPx: Float = 2.2f
 ) {
@@ -96,7 +96,6 @@ fun DigitalTwinCanvas(
 
     DebossedWell(
         modifier = modifier
-            .fillMaxWidth()
             .aspectRatio(aspect),
         cornerRadius = 14.dp,
         fillColor = c.bedPaper,

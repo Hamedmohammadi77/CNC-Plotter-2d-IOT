@@ -50,12 +50,14 @@ public:
     bool tryPop(MotionBlock& outBlock);
     void drainByConsumer();
     uint8_t freeSlotCount() const;
+    uint8_t highWaterMark() const;
     bool isEmpty() const;
 
 private:
     MotionBlock slots[CAPACITY]{};
     std::atomic<uint32_t> writeHead{0U};
     std::atomic<uint32_t> readTail{0U};
+    std::atomic<uint8_t> peakUsed{0U};
 };
 
 class MachineState {
@@ -71,6 +73,16 @@ public:
 
     PlotterTelemetryPayload buildTelemetrySnapshot(uint8_t coilMask) const;
     PlotterConfigReportPayload buildConfigReport(uint16_t featureFlags) const;
+    PlotterDebugTelemPayload buildDebugTelemetry(
+        uint32_t freeHeap,
+        int16_t chipTempX10C,
+        int8_t rssiDbm,
+        uint8_t coilPhaseX,
+        uint8_t coilPhaseY,
+        uint8_t coilPhaseZ
+    );
+
+    void recordStepJitterUs(uint32_t jitterUs);
 
     bool requestQueueFlushAndWait(uint32_t timeoutMs);
     bool submitJogRequest(const JogRequest& request);
@@ -93,6 +105,7 @@ public:
     std::atomic<uint16_t> activeStepDelayUs{0U};
 
     std::atomic<bool> isZeroed{false};
+    std::atomic<bool> isPaired{false};
     std::atomic<bool> isAuthenticated{PLOTTER_ENABLE_AUTH == 0};
     std::atomic<bool> isOfflineJobActive{false};
     std::atomic<bool> isDryRunActive{false};
@@ -102,6 +115,16 @@ public:
     std::atomic<bool> resumeRequested{false};
     std::atomic<bool> estopRequested{false};
     std::atomic<bool> flushQueueRequested{false};
+    std::atomic<bool> resetDirX{false};
+    std::atomic<bool> resetDirY{false};
+
+    std::atomic<bool> calActive{false};
+    std::atomic<bool> calStepPending{false};
+    std::atomic<bool> calStepReady{false};
+    std::atomic<bool> calAbortRequested{false};
+    std::atomic<uint8_t> calMode{PLOTTER_CAL_PROBE_POS_X};
+    std::atomic<uint16_t> calStepSeq{0U};
+    std::atomic<uint8_t> buttonMask{0U};
 
     uint32_t bootId = 0U;
 
@@ -111,6 +134,8 @@ private:
     mutable portMUX_TYPE configMutex = portMUX_INITIALIZER_UNLOCKED;
     mutable portMUX_TYPE commandMutex = portMUX_INITIALIZER_UNLOCKED;
     PlotterConfigPayload config = plotter_default_config();
+
+    std::atomic<uint16_t> maxStepJitterUs{0U};
 
     bool jogPending = false;
     JogRequest pendingJog{};

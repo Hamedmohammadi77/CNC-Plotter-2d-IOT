@@ -6,6 +6,8 @@
 #include <cstdio>
 #include <cstring>
 
+static_assert(sizeof(PLOTTER_SOFTAP_PASSWORD) >= 9U, "WPA2 SoftAP password must be at least 8 characters");
+
 namespace plotter {
 
 WifiManager gWifiManager;
@@ -30,7 +32,25 @@ void WifiManager::tick() {
     taskEXIT_CRITICAL(&stateMutex);
 
     if (shouldReconnect) {
-        applyStoredSettings(nextSettings);
+        startNonBlockingReconnect(nextSettings);
+        return;
+    }
+
+    if (staConnecting) {
+        if (WiFi.status() == WL_CONNECTED) {
+            staConnecting = false;
+            staFallbackToAp = false;
+            startMdnsAdvertisement();
+        } else if ((millis() - staConnectStartMs) >= STA_CONNECT_TIMEOUT_MS) {
+            staConnecting = false;
+            if (staFallbackToAp) {
+                staFallbackToAp = false;
+                WiFi.disconnect(true, false);
+                WiFi.mode(WIFI_AP);
+                startSoftAccessPoint();
+            }
+            startMdnsAdvertisement();
+        }
     }
 }
 
@@ -100,6 +120,53 @@ void WifiManager::startMdnsAdvertisement() {
     if (MDNS.begin(DEVICE_MDNS_HOSTNAME)) {
         MDNS.addService("plotter", "tcp", SERVER_LISTEN_PORT);
         mdnsRunning = true;
+    }
+}
+
+void WifiManager::startNonBlockingReconnect(const StoredWifiSettings& settings) {
+    staConnecting = false;
+    staFallbackToAp = false;
+    WiFi.disconnect(true, false);
+    WiFi.softAPdisconnect(true);
+    softApRunning = false;
+
+    if (settings.wifiMode == PLOTTER_WIFI_AP_ONLY) {
+        WiFi.mode(WIFI_AP);
+        startSoftAccessPoint();
+        startMdnsAdvertisement();
+    } else if (settings.wifiMode == PLOTTER_WIFI_STA_ONLY) {
+        WiFi.mode(WIFI_STA);
+        if (settings.ssid[0] != '\0') {
+            WiFi.begin(settings.ssid, settings.password);
+            staConnecting = true;
+            staFallbackToAp = false;
+            staConnectStartMs = millis();
+        } else {
+            startMdnsAdvertisement();
+        }
+    } else if (settings.wifiMode == PLOTTER_WIFI_AP_STA) {
+        WiFi.mode(WIFI_AP_STA);
+        startSoftAccessPoint();
+        if (settings.ssid[0] != '\0') {
+            WiFi.begin(settings.ssid, settings.password);
+            staConnecting = true;
+            staFallbackToAp = false;
+            staConnectStartMs = millis();
+        } else {
+            startMdnsAdvertisement();
+        }
+    } else {
+        if (settings.ssid[0] == '\0') {
+            WiFi.mode(WIFI_AP);
+            startSoftAccessPoint();
+            startMdnsAdvertisement();
+        } else {
+            WiFi.mode(WIFI_STA);
+            WiFi.begin(settings.ssid, settings.password);
+            staConnecting = true;
+            staFallbackToAp = true;
+            staConnectStartMs = millis();
+        }
     }
 }
 

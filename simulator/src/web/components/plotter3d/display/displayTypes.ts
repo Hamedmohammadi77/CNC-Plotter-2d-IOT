@@ -1,7 +1,17 @@
-/**
- * Isolated ST7735 128x160 SPI TFT Display Module Types.
- * Can be edited or swapped independently of the gantry, electronics, or simulator.
- */
+import type { CalibrationFaultConfig } from '../../../../machine/mechanics';
+import type { DebugTelemPayload } from '../../../../protocol/types';
+import type { StoredPltEntry } from '../../../types';
+
+export type St7735PageId = 0 | 1 | 2 | 3 | 4 | 5;
+
+export const ST7735_PAGE_NAMES = [
+  'Live HUD',
+  'Manual Jog',
+  'Offline .plt',
+  'Calibration',
+  'Wi-Fi / Pairing',
+  'Diagnostics',
+] as const;
 
 export interface St7735DisplayState {
   ip: string;
@@ -19,25 +29,32 @@ export interface St7735DisplayState {
   offlineTotal: number;
   bootIdHex: string;
   authRequired: boolean;
+  paired: boolean;
   authorized: boolean;
   qrPayload: string;
   qrDataUrl?: string;
   penDown: boolean;
   dryRun: boolean;
   zeroed: boolean;
+  page: St7735PageId;
+  joyMode: 'JOG' | 'MENU';
+  menuCursor: number;
+  jogStepMm: number;
+  files: StoredPltEntry[];
+  debugTelem: DebugTelemPayload;
+  calFaults: CalibrationFaultConfig;
+  coilMask: number;
+  bedMaxXMm: number;
+  bedMaxYMm: number;
 }
 
 export interface St7735Config {
-  /** Native logical ST7735 panel resolution */
   nativeWidth: number;
   nativeHeight: number;
-  /** Supersampling factor for razor-sharp 3D texture filtering */
   scaleFactor: number;
-  /** PCB physical size in mm */
   pcbWidthMm: number;
   pcbHeightMm: number;
   pcbThicknessMm: number;
-  /** Active glass panel size in mm */
   screenWidthMm: number;
   screenHeightMm: number;
 }

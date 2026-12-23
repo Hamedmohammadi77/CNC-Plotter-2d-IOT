@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -33,10 +34,11 @@ fun PanelCard(
     title: String,
     modifier: Modifier = Modifier,
     trailing: @Composable () -> Unit = {},
+    contentPadding: PaddingValues = PaddingValues(15.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
     val c = AtelierTheme.colors
-    GlassCard(modifier = modifier) {
+    GlassCard(modifier = modifier, contentPadding = contentPadding) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,

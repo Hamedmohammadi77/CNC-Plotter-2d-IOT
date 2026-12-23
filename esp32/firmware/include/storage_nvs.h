@@ -18,6 +18,10 @@ public:
 
     StoredWifiSettings loadWifiSettings() const;
     bool saveWifiSettings(const StoredWifiSettings& settings) const;
+
+    bool loadPairing(uint8_t outSecret[PLOTTER_AUTH_SECRET_SIZE], bool& outPaired) const;
+    bool savePairing(const uint8_t secret[PLOTTER_AUTH_SECRET_SIZE], bool paired) const;
+    bool clearPairing() const;
 };
 
 extern StorageNvs gStorageNvs;

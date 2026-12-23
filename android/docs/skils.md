@@ -6,7 +6,7 @@
 
 ## §0. PRECEDENCE, OVERRIDE & PROJECT LOCK (BEATS ALL BELOW)
 1. **Non-Agentic Chat Mode:** ZERO terminal/shell/MCP/FS access. Replace any skill's "run `./gradlew`/invoke subagent/call MCP" with: (a) NEVER claim code compiles/passes; (b) output clean complete code or surgical diffs w/ exact file paths; (c) give exact `./gradlew` cmd + expected output + tell user what to paste back.
-2. **Scope Lock:** Edit ONLY `android/`. NEVER propose edits to `esp32/` or frozen `api/` (`api/PROTOCOL_SPEC.md` v1.1, `api/include/plotter_protocol.h`).
+2. **Scope Lock:** Edit ONLY `android/` unless the user explicitly unlocks cross-stack edits (`api/`, `esp32/`, `simulator/` follow `PROTOCOL_VERSION = 2` in `api/PROTOCOL_SPEC.md`).
 3. **Tech Stack Lock:**
    - **Core:** Kotlin `2.3.20` (K2, no K1), AGP `9.4.0` (built-in Kotlin, new DSL), JDK `17+`, `compileSdk=37`, `targetSdk=35`, `minSdk=26`.
    - **UI/Nav/Ser:** Jetpack Compose BOM `2025.10.01` + Material 3, Navigation Compose `2.9.5`, `kotlinx.serialization` `1.10.0`.
@@ -15,8 +15,8 @@
    - **Camera/QR:** CameraX `1.5.1` + ZXing-C++ `3.1.1` (100% offline QR `PLT1|...`, ZERO ML Kit/Play Services).
    - **Modules:** Pure JVM (`:core-protocol`, `:core-engine` w/ JTS `1.20.0`; external Windows TS `simulator/` replaces removed `:core-simulator`) MUST NEVER import `android.*`. `:core-transport` owns WS/HTTP.
    - **Tests:** JUnit 4 (`junit:4.13.2`), `kotlinx-coroutines-test` `1.10.2`, Turbine `1.2.1`, OkHttp `mockwebserver3`. Prefer Fakes over mocks.
-4. **Frozen v1.1 Wire & Transport Contract (`api/PROTOCOL_SPEC.md`):**
-   - Little-Endian `ByteBuffer`, 15 msg types, CRC-8/SMBUS (`poly=0x07`, `init=0x00`), HMAC-SHA256 challenge-response (inject nonce/random for golden vectors), ESP32 owns backlash (`backlash_mode == 1`).
+4. **Canonical v2 Wire & Transport Contract (`api/PROTOCOL_SPEC.md`, `18 msg types`, `TOFU + HMAC-SHA256`, `PLOTTER_MAX_WS_RX_BYTES = 2048`):**
+   - Little-Endian `ByteBuffer`, 18 msg types, CRC-8/SMBUS (`poly=0x07`, `init=0x00`), TOFU pairing + HMAC-SHA256 challenge-response (inject nonce/random for golden vectors), ESP32 owns backlash (`backlash_mode == 1`).
    - **Heartbeat:** Explicit `MSG_PING` every `1000 ms` (TCP keepalive misses silent Wi-Fi drops before ESP32 `3000 ms` comm timeout).
    - **32-Slot Credit Guard:** `in_flight = last_sent_seq - telemetry.last_ack_seq`; `effective_free = min(32 - in_flight, telemetry.free_slots)`; send `≤ min(effective_free - 2, 8)` pkts ONLY while `effective_free > 4`.
    - **Reconnect Brownout Check:** Inspect `MSG_CONFIG_REPORT.boot_id`: changed → abort auto-resume (coordinates lost); unchanged & `STATE_HOLD_PAUSED` → `FLUSH_QUEUE` → `RESUME` → rewind to `last_ack_seq + 1`.

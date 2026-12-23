@@ -95,17 +95,21 @@ class AuthPltHttpTest {
 
     @Test
     fun httpApiDtosDecodeExactEsp32JsonSchemas() {
-        val infoJson = """{"name":"cnc-plotter","fw_version":131072,"protocol_version":1,"boot_id":42,"auth_required":false,"wifi_mode":1,"ip":"192.168.4.1","free_heap":240000,"fs_free_bytes":1048576,"future_field":99}"""
+        val infoJson = """{"name":"cnc-plotter","fw_version":131072,"protocol_version":2,"boot_id":42,"auth_required":false,"paired":true,"wifi_mode":1,"ip":"192.168.4.1","free_heap":240000,"fs_free_bytes":1048576,"future_field":99}"""
         val info = PlotterJson.instance.decodeFromString(DeviceInfoDto.serializer(), infoJson)
         assertEquals("cnc-plotter", info.name)
         assertEquals(0x00020000L, info.fwVersion)
+        assertEquals(2, info.protocolVersion)
+        assertTrue(info.paired)
         assertEquals(42L, info.bootId)
         assertEquals("192.168.4.1", info.ip)
 
-        val filesJson = """[{"name":"box.plt","size":73,"packets":3,"bounds_x":5000,"bounds_y":5000}]"""
+        val filesJson = """[{"name":"box.plt","size":73,"packets":3,"bounds_x":5000,"bounds_y":5000,"meta":{"title":"Box","tags":["cal"],"engine_id":"diag_square","score":0.91}}]"""
         val files = PlotterJson.instance.decodeFromString(ListSerializer(PltFileEntryDto.serializer()), filesJson)
         assertEquals(1, files.size)
         assertEquals("box.plt", files[0].name)
+        assertEquals("Box", files[0].meta?.title)
+        assertEquals("diag_square", files[0].meta?.engineId)
 
         val ok = PlotterJson.instance.decodeFromString(ApiOkDto.serializer(), """{"ok":true}""")
         assertTrue(ok.ok)

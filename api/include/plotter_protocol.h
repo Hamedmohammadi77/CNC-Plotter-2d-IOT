@@ -10,7 +10,7 @@
 extern "C" {
 #endif
 
-#define PLOTTER_PROTOCOL_VERSION          1U
+#define PLOTTER_PROTOCOL_VERSION          2U
 #define PLOTTER_MAGIC_DOWNSTREAM          0xAA55U
 #define PLOTTER_MAGIC_UPSTREAM            0xBB55U
 
@@ -19,13 +19,20 @@ extern "C" {
 #define PLOTTER_FRAME_OVERHEAD            (PLOTTER_FRAME_HEADER_SIZE + PLOTTER_FRAME_CRC_SIZE)
 #define PLOTTER_MAX_PAYLOAD_SIZE          240U
 #define PLOTTER_MAX_FRAME_SIZE            (PLOTTER_FRAME_OVERHEAD + PLOTTER_MAX_PAYLOAD_SIZE)
+#define PLOTTER_MAX_WS_RX_BYTES           2048U
 
 #define PLOTTER_RING_BUFFER_CAPACITY      32U
 #define PLOTTER_MIN_STEP_DELAY_US         700U
 #define PLOTTER_KEEPALIVE_INTERVAL_MS     1000U
 #define PLOTTER_COMM_TIMEOUT_MS           3000U
+#define PLOTTER_DEBUG_TELEM_INTERVAL_MS   200U
 #define PLOTTER_WS_DEFAULT_PORT           8080U
 #define PLOTTER_WS_CLOSE_CLIENT_BUSY      4001U
+
+#define PLOTTER_AUTH_SECRET_SIZE          16U
+#define PLOTTER_AUTH_NONCE_WINDOW         64U
+#define PLOTTER_AUTH_MAX_FAIL_STREAK      5U
+#define PLOTTER_FILE_META_MAX_BYTES       1024U
 
 #define PLOTTER_COORD_UNCHANGED           ((int16_t)-32768)
 #define PLOTTER_Z_USE_DEFAULT             ((int16_t)32767)
@@ -72,13 +79,16 @@ typedef enum {
     PLOTTER_MSG_PING           = 0x07,
     PLOTTER_MSG_AUTH_HANDSHAKE = 0x08,
     PLOTTER_MSG_WIFI_CONFIG    = 0x09,
+    PLOTTER_MSG_PAIR_REQUEST   = 0x0A,
 
     PLOTTER_MSG_TELEMETRY      = 0x81,
     PLOTTER_MSG_CMD_ACK        = 0x82,
     PLOTTER_MSG_CONFIG_REPORT  = 0x83,
     PLOTTER_MSG_PONG           = 0x84,
     PLOTTER_MSG_AUTH_RESULT    = 0x85,
-    PLOTTER_MSG_AUTH_CHALLENGE = 0x86
+    PLOTTER_MSG_AUTH_CHALLENGE = 0x86,
+    PLOTTER_MSG_DEBUG_TELEM    = 0x87,
+    PLOTTER_MSG_PAIR_RESULT    = 0x88
 } PlotterMsgType;
 
 typedef enum {
@@ -102,8 +112,23 @@ typedef enum {
     PLOTTER_SYS_REQUEST_TELEMETRY = 0x0A,
     PLOTTER_SYS_BEGIN_JOB         = 0x0B,
     PLOTTER_SYS_PEN_UP            = 0x0C,
-    PLOTTER_SYS_PEN_DOWN          = 0x0D
+    PLOTTER_SYS_PEN_DOWN          = 0x0D,
+    PLOTTER_SYS_RESET_PAIRING     = 0x0E,
+    PLOTTER_SYS_SET_DEBUG_TELEM   = 0x0F,
+    PLOTTER_SYS_CAL_BEGIN         = 0x10,
+    PLOTTER_SYS_CAL_ABORT         = 0x11,
+    PLOTTER_SYS_CAL_STEP_DONE     = 0x12
 } PlotterSystemAction;
+
+typedef enum {
+    PLOTTER_CAL_PROBE_POS_X      = 0,
+    PLOTTER_CAL_PROBE_NEG_X      = 1,
+    PLOTTER_CAL_PROBE_POS_Y      = 2,
+    PLOTTER_CAL_PROBE_NEG_Y      = 3,
+    PLOTTER_CAL_PROBE_BACKLASH_X = 4,
+    PLOTTER_CAL_PROBE_BACKLASH_Y = 5,
+    PLOTTER_CAL_PROBE_MANUAL     = 6
+} PlotterCalProbeMode;
 
 typedef enum {
     PLOTTER_AXIS_X = 0,
@@ -118,7 +143,8 @@ typedef enum {
     PLOTTER_STATE_HOLD_PAUSED = 3,
     PLOTTER_STATE_HOMING      = 4,
     PLOTTER_STATE_ERROR       = 5,
-    PLOTTER_STATE_ESTOP_LATCH = 6
+    PLOTTER_STATE_ESTOP_LATCH = 6,
+    PLOTTER_STATE_CALIBRATING = 7
 } PlotterSystemState;
 
 typedef enum {
@@ -133,7 +159,10 @@ typedef enum {
     PLOTTER_ERR_COMM_TIMEOUT        = 8,
     PLOTTER_ERR_THERMAL_SHUTDOWN    = 9,
     PLOTTER_ERR_MOTOR_STALL         = 10,
-    PLOTTER_ERR_CLIENT_BUSY         = 11
+    PLOTTER_ERR_CLIENT_BUSY         = 11,
+    PLOTTER_ERR_VERSION_MISMATCH    = 12,
+    PLOTTER_ERR_RATE_LIMITED        = 13,
+    PLOTTER_ERR_UNPAIRED            = 14
 } PlotterErrorCode;
 
 typedef enum {
@@ -142,16 +171,28 @@ typedef enum {
 } PlotterBacklashMode;
 
 typedef enum {
-    PLOTTER_AUTH_MODE_NONE        = 0,
-    PLOTTER_AUTH_MODE_HMAC_SHA256 = 1
+    PLOTTER_AUTH_MODE_NONE          = 0,
+    PLOTTER_AUTH_MODE_HMAC_SHA256   = 1,
+    PLOTTER_AUTH_MODE_TOFU_UNPAIRED = 2
 } PlotterAuthMode;
 
 typedef enum {
-    PLOTTER_AUTH_OK             = 0,
-    PLOTTER_AUTH_INVALID_SIG    = 1,
-    PLOTTER_AUTH_EXPIRED        = 2,
-    PLOTTER_AUTH_REPLAYED_NONCE = 3
+    PLOTTER_AUTH_OK               = 0,
+    PLOTTER_AUTH_INVALID_SIG      = 1,
+    PLOTTER_AUTH_EXPIRED          = 2,
+    PLOTTER_AUTH_REPLAYED_NONCE   = 3,
+    PLOTTER_AUTH_RATE_LIMITED     = 4,
+    PLOTTER_AUTH_VERSION_MISMATCH = 5,
+    PLOTTER_AUTH_UNPAIRED         = 6
 } PlotterAuthStatus;
+
+typedef enum {
+    PLOTTER_PAIR_OK               = 0,
+    PLOTTER_PAIR_ALREADY_PAIRED   = 1,
+    PLOTTER_PAIR_VERSION_MISMATCH = 2,
+    PLOTTER_PAIR_DISABLED         = 3,
+    PLOTTER_PAIR_RATE_LIMITED     = 4
+} PlotterPairStatus;
 
 typedef enum {
     PLOTTER_WIFI_AUTO_FALLBACK = 0,
@@ -160,50 +201,67 @@ typedef enum {
     PLOTTER_WIFI_AP_STA        = 3
 } PlotterWifiMode;
 
-#define PLOTTER_MFLAG_Z_FIRST       (1U << 0)
-#define PLOTTER_MFLAG_END_CONTOUR   (1U << 1)
-#define PLOTTER_MFLAG_END_JOB       (1U << 2)
+#define PLOTTER_MFLAG_Z_FIRST        (1U << 0)
+#define PLOTTER_MFLAG_END_CONTOUR    (1U << 1)
+#define PLOTTER_MFLAG_END_JOB        (1U << 2)
 
-#define PLOTTER_AFLAG_CLOCKWISE     (1U << 0)
-#define PLOTTER_AFLAG_END_CONTOUR   (1U << 1)
-#define PLOTTER_AFLAG_END_JOB       (1U << 2)
+#define PLOTTER_AFLAG_CLOCKWISE      (1U << 0)
+#define PLOTTER_AFLAG_END_CONTOUR    (1U << 1)
+#define PLOTTER_AFLAG_END_JOB        (1U << 2)
 
-#define PLOTTER_JFLAG_BYPASS_LIMITS (1U << 0)
+#define PLOTTER_JFLAG_BYPASS_LIMITS  (1U << 0)
 
-#define PLOTTER_ZERO_X              (1U << 0)
-#define PLOTTER_ZERO_Y              (1U << 1)
-#define PLOTTER_ZERO_Z              (1U << 2)
-#define PLOTTER_ZERO_XY             (PLOTTER_ZERO_X | PLOTTER_ZERO_Y)
-#define PLOTTER_ZERO_ALL            (PLOTTER_ZERO_X | PLOTTER_ZERO_Y | PLOTTER_ZERO_Z)
+#define PLOTTER_ZERO_X               (1U << 0)
+#define PLOTTER_ZERO_Y               (1U << 1)
+#define PLOTTER_ZERO_Z               (1U << 2)
+#define PLOTTER_ZERO_XY              (PLOTTER_ZERO_X | PLOTTER_ZERO_Y)
+#define PLOTTER_ZERO_ALL             (PLOTTER_ZERO_X | PLOTTER_ZERO_Y | PLOTTER_ZERO_Z)
 
-#define PLOTTER_CFLAG_PERSIST_NVS   (1U << 0)
-#define PLOTTER_CFLAG_APPLY_NOW     (1U << 1)
+#define PLOTTER_CFLAG_PERSIST_NVS    (1U << 0)
+#define PLOTTER_CFLAG_APPLY_NOW      (1U << 1)
 
-#define PLOTTER_AXIS_INVERT_X       (1U << 0)
-#define PLOTTER_AXIS_INVERT_Y       (1U << 1)
-#define PLOTTER_AXIS_INVERT_Z       (1U << 2)
-#define PLOTTER_AXIS_SWAP_XY        (1U << 3)
+#define PLOTTER_AXIS_INVERT_X        (1U << 0)
+#define PLOTTER_AXIS_INVERT_Y        (1U << 1)
+#define PLOTTER_AXIS_INVERT_Z        (1U << 2)
+#define PLOTTER_AXIS_SWAP_XY         (1U << 3)
 
-#define PLOTTER_WFLAG_PERSIST_NVS   (1U << 0)
-#define PLOTTER_WFLAG_RECONNECT_NOW (1U << 1)
+#define PLOTTER_WFLAG_PERSIST_NVS    (1U << 0)
+#define PLOTTER_WFLAG_RECONNECT_NOW  (1U << 1)
 
-#define PLOTTER_SFLAG_COIL_X        (1U << 0)
-#define PLOTTER_SFLAG_COIL_Y        (1U << 1)
-#define PLOTTER_SFLAG_COIL_Z        (1U << 2)
-#define PLOTTER_SFLAG_PEN_DOWN      (1U << 3)
-#define PLOTTER_SFLAG_ZEROED        (1U << 4)
-#define PLOTTER_SFLAG_AUTH_OK       (1U << 5)
-#define PLOTTER_SFLAG_OFFLINE_JOB   (1U << 6)
-#define PLOTTER_SFLAG_DRY_RUN       (1U << 7)
+#define PLOTTER_SFLAG_COIL_X         (1U << 0)
+#define PLOTTER_SFLAG_COIL_Y         (1U << 1)
+#define PLOTTER_SFLAG_COIL_Z         (1U << 2)
+#define PLOTTER_SFLAG_PEN_DOWN       (1U << 3)
+#define PLOTTER_SFLAG_ZEROED         (1U << 4)
+#define PLOTTER_SFLAG_AUTH_OK        (1U << 5)
+#define PLOTTER_SFLAG_OFFLINE_JOB    (1U << 6)
+#define PLOTTER_SFLAG_DRY_RUN        (1U << 7)
 
-#define PLOTTER_FEAT_AUTH_REQUIRED  (1U << 0)
-#define PLOTTER_FEAT_TFT_HUD        (1U << 1)
-#define PLOTTER_FEAT_KEYPAD         (1U << 2)
-#define PLOTTER_FEAT_LITTLEFS       (1U << 3)
-#define PLOTTER_FEAT_BI_ARC         (1U << 4)
-#define PLOTTER_FEAT_CHIPTUNE       (1U << 5)
-#define PLOTTER_FEAT_FW_BACKLASH    (1U << 6)
-#define PLOTTER_FEAT_WIFI_PROV      (1U << 7)
+#define PLOTTER_RFLAG_PAIRED         (1U << 0)
+#define PLOTTER_RFLAG_CALIBRATING    (1U << 1)
+
+#define PLOTTER_DFLAG_PAIRED         (1U << 0)
+#define PLOTTER_DFLAG_CAL_ACTIVE     (1U << 1)
+#define PLOTTER_DFLAG_CAL_STEP_READY (1U << 2)
+
+#define PLOTTER_BTN_ESTOP            (1U << 0)
+#define PLOTTER_BTN_PAUSE_RESUME     (1U << 1)
+#define PLOTTER_BTN_HOME             (1U << 2)
+#define PLOTTER_BTN_PEN_TOGGLE       (1U << 3)
+#define PLOTTER_BTN_JOY_SW           (1U << 4)
+
+#define PLOTTER_FEAT_AUTH_REQUIRED   (1U << 0)
+#define PLOTTER_FEAT_TFT_HUD         (1U << 1)
+#define PLOTTER_FEAT_KEYPAD          (1U << 2)
+#define PLOTTER_FEAT_LITTLEFS        (1U << 3)
+#define PLOTTER_FEAT_BI_ARC          (1U << 4)
+#define PLOTTER_FEAT_CHIPTUNE        (1U << 5)
+#define PLOTTER_FEAT_FW_BACKLASH     (1U << 6)
+#define PLOTTER_FEAT_WIFI_PROV       (1U << 7)
+#define PLOTTER_FEAT_TOFU_PAIRING    (1U << 8)
+#define PLOTTER_FEAT_DEBUG_TELEM     (1U << 9)
+#define PLOTTER_FEAT_CAL_PROBE       (1U << 10)
+#define PLOTTER_FEAT_STATUS_LED      (1U << 11)
 
 PLOTTER_PACK_BEGIN
 
@@ -289,6 +347,12 @@ typedef struct PLOTTER_PACKED {
 } PlotterWifiConfigPayload;
 
 typedef struct PLOTTER_PACKED {
+    uint8_t  protocol_version;
+    uint8_t  flags;
+    uint16_t reserved;
+} PlotterPairRequestPayload;
+
+typedef struct PLOTTER_PACKED {
     uint32_t last_ack_seq;
     int16_t  current_x;
     int16_t  current_y;
@@ -315,6 +379,8 @@ typedef struct PLOTTER_PACKED {
     uint32_t             fw_version;
     uint32_t             boot_id;
     PlotterConfigPayload config;
+    uint8_t              report_flags;
+    uint8_t              reserved[3];
 } PlotterConfigReportPayload;
 
 typedef struct PLOTTER_PACKED {
@@ -339,6 +405,27 @@ typedef struct PLOTTER_PACKED {
 } PlotterAuthChallengePayload;
 
 typedef struct PLOTTER_PACKED {
+    uint32_t free_heap;
+    uint16_t max_step_jitter_us;
+    int16_t  chip_temp_x10_c;
+    uint8_t  coil_phase_xy;
+    uint8_t  coil_phase_z;
+    uint8_t  queue_high_water;
+    int8_t   rssi_dbm;
+    uint8_t  button_mask;
+    uint8_t  debug_flags;
+    uint16_t cal_step_seq;
+} PlotterDebugTelemPayload;
+
+typedef struct PLOTTER_PACKED {
+    uint8_t  status;
+    uint8_t  protocol_version;
+    uint16_t reserved;
+    uint32_t session_ttl_s;
+    uint8_t  owner_secret[PLOTTER_AUTH_SECRET_SIZE];
+} PlotterPairResultPayload;
+
+typedef struct PLOTTER_PACKED {
     uint8_t  magic[4];
     uint8_t  protocol_version;
     uint8_t  flags;
@@ -359,12 +446,15 @@ PLOTTER_STATIC_ASSERT(sizeof(PlotterConfigPayload)        == 36,  "Config payloa
 PLOTTER_STATIC_ASSERT(sizeof(PlotterPingPayload)          == 12,  "Ping payload must be 12 bytes");
 PLOTTER_STATIC_ASSERT(sizeof(PlotterAuthHandshakePayload) == 36,  "AuthHandshake payload must be 36 bytes");
 PLOTTER_STATIC_ASSERT(sizeof(PlotterWifiConfigPayload)    == 100, "WifiConfig payload must be 100 bytes");
+PLOTTER_STATIC_ASSERT(sizeof(PlotterPairRequestPayload)   == 4,   "PairRequest payload must be 4 bytes");
 PLOTTER_STATIC_ASSERT(sizeof(PlotterTelemetryPayload)     == 16,  "Telemetry payload must be 16 bytes");
 PLOTTER_STATIC_ASSERT(sizeof(PlotterCmdAckPayload)        == 8,   "CmdAck payload must be 8 bytes");
-PLOTTER_STATIC_ASSERT(sizeof(PlotterConfigReportPayload)  == 48,  "ConfigReport payload must be 48 bytes");
+PLOTTER_STATIC_ASSERT(sizeof(PlotterConfigReportPayload)  == 52,  "ConfigReport payload must be 52 bytes");
 PLOTTER_STATIC_ASSERT(sizeof(PlotterPongPayload)          == 20,  "Pong payload must be 20 bytes");
 PLOTTER_STATIC_ASSERT(sizeof(PlotterAuthResultPayload)    == 8,   "AuthResult payload must be 8 bytes");
 PLOTTER_STATIC_ASSERT(sizeof(PlotterAuthChallengePayload) == 16,  "AuthChallenge payload must be 16 bytes");
+PLOTTER_STATIC_ASSERT(sizeof(PlotterDebugTelemPayload)    == 16,  "DebugTelem payload must be 16 bytes");
+PLOTTER_STATIC_ASSERT(sizeof(PlotterPairResultPayload)    == 24,  "PairResult payload must be 24 bytes");
 PLOTTER_STATIC_ASSERT(sizeof(PlotterFileHeader)           == 16,  "FileHeader must be 16 bytes");
 
 typedef struct {
@@ -374,6 +464,10 @@ typedef struct {
     const uint8_t* payload;
     size_t         frame_len;
 } PlotterFrameView;
+
+static inline uint8_t plotter_pack_coil_xy(uint8_t x_nibble, uint8_t y_nibble) {
+    return (uint8_t)((x_nibble & 0x0FU) | (uint8_t)((y_nibble & 0x0FU) << 4U));
+}
 
 static inline uint8_t plotter_crc8(const uint8_t* data, size_t len) {
     uint8_t crc = 0x00U;
@@ -468,6 +562,20 @@ static inline bool plotter_read_payload(
     }
     memcpy(dst, view->payload, expected_size);
     return true;
+}
+
+static inline PlotterErrorCode plotter_validate_file_header(const PlotterFileHeader* hdr) {
+    if (hdr == NULL) {
+        return PLOTTER_ERR_INVALID_FRAME;
+    }
+    if (hdr->magic[0] != 'P' || hdr->magic[1] != 'L' ||
+        hdr->magic[2] != 'T' || hdr->magic[3] != '1') {
+        return PLOTTER_ERR_INVALID_FRAME;
+    }
+    if (hdr->protocol_version != PLOTTER_PROTOCOL_VERSION) {
+        return PLOTTER_ERR_VERSION_MISMATCH;
+    }
+    return PLOTTER_ERR_NONE;
 }
 
 static inline PlotterConfigPayload plotter_default_config(void) {

@@ -44,9 +44,9 @@ fun DeviceRouteScreen(
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item(key = "endpoint") {
+        item(key = "auto") {
             PanelCard(
-                title = "Endpoint Presets",
+                title = "Plotter Connection",
                 trailing = {
                     StatusPill(
                         label = if (state.wifiDirectBound) "Wi-Fi Bound" else "Default Net",
@@ -55,82 +55,57 @@ fun DeviceRouteScreen(
                     )
                 }
             ) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(
-                        selected = state.host == TransportModuleInfo.DEFAULT_SOFTAP_HOST,
-                        onClick = viewModel::fillSoftAp,
-                        label = { Text("ESP32 SoftAP") }
-                    )
-                    FilterChip(
-                        selected = state.host == "192.168.137.1",
-                        onClick = viewModel::fillHotspotSim,
-                        label = { Text("Sim Hotspot") }
-                    )
-                    FilterChip(
-                        selected = state.host == TransportModuleInfo.DEFAULT_EMULATOR_HOST,
-                        onClick = viewModel::fillEmulator,
-                        label = { Text("Emulator") }
-                    )
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = state.host, onValueChange = viewModel::setHost, label = { Text("Host / IP") }, singleLine = true, modifier = Modifier.weight(2f))
-                    OutlinedTextField(value = state.portText, onValueChange = viewModel::setPort, label = { Text("Port") }, singleLine = true, modifier = Modifier.weight(1f))
-                }
-                OutlinedTextField(
-                    value = state.secretHex,
-                    onValueChange = viewModel::setSecret,
-                    label = { Text("Pairing Secret (32-hex, optional for CORE)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                Text(
+                    if (connected) "Connected (${state.host}:${state.portText}) · ${if (state.isPaired) "TOFU Paired" else "Open"}"
+                    else "Tap Auto Connect to pair automatically via TOFU (saved IP -> mDNS -> 192.168.4.1).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.inkSecondary
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (connected) {
-                        GlassOutlinedButton(label = "Disconnect", onClick = viewModel::disconnect, modifier = Modifier.weight(1f))
+                        GlassOutlinedButton("Disconnect", viewModel::disconnect, modifier = Modifier.weight(1f))
                     } else {
-                        BrassPrimaryButton(label = "Connect", onClick = viewModel::connect, modifier = Modifier.weight(1f))
+                        BrassPrimaryButton(if (state.isAutoConnecting) "Connecting..." else "Auto Connect", viewModel::autoConnect, enabled = !state.isAutoConnecting, modifier = Modifier.weight(1f))
                     }
-                    GlassOutlinedButton(label = "Probe", onClick = viewModel::probeInfo, modifier = Modifier.weight(1f))
+                    GlassOutlinedButton("Reset Pairing", viewModel::resetPairing, enabled = connected, modifier = Modifier.weight(1f))
                 }
-                GlassOutlinedButton(label = "Scan Pairing QR (PLT1)", onClick = viewModel::openQr, modifier = Modifier.fillMaxWidth())
+                GlassOutlinedButton("Configure ESP32 Router Wi-Fi", onOpenWifi, modifier = Modifier.fillMaxWidth())
                 state.banner?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.brass) }
             }
         }
-        item(key = "mdns") {
-            PanelCard(title = "Nearby Devices (_plotter._tcp)") {
-                GlassOutlinedButton(
-                    label = if (state.isScanning) "Stop Scan" else "Scan Local Wi-Fi",
-                    onClick = viewModel::toggleScan,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                for (dev in state.discovered) {
-                    GlassOutlinedButton(
-                        label = "${dev.serviceName} (${dev.host}:${dev.port})",
-                        onClick = { viewModel.selectDiscovered(dev) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                state.deviceInfo?.let { info ->
-                    DebossedWell(cornerRadius = 12.dp, contentPadding = PaddingValues(10.dp)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                "name=${info.name}  ip=${info.ip}  auth=${info.authRequired}",
-                                style = MaterialTheme.typography.labelSmall.merge(AtelierTheme.monoTabular),
-                                color = c.inkPrimary
-                            )
-                            Text(
-                                "boot=0x${info.bootId.toString(16)}  heap=${info.freeHeap}B  fs=${info.fsFreeBytes}B",
-                                style = MaterialTheme.typography.labelSmall.merge(AtelierTheme.monoTabular),
-                                color = c.inkSecondary
-                            )
+        if (state.developerMode) {
+            item(key = "dev_endpoint") {
+                PanelCard(title = "Developer: Manual Endpoint & QR") {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(state.host == TransportModuleInfo.DEFAULT_SOFTAP_HOST, viewModel::fillSoftAp, { Text("ESP32 SoftAP") })
+                        FilterChip(state.host == "192.168.137.1", viewModel::fillHotspotSim, { Text("Sim Hotspot") })
+                        FilterChip(state.host == TransportModuleInfo.DEFAULT_EMULATOR_HOST, viewModel::fillEmulator, { Text("Emulator") })
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(state.host, viewModel::setHost, label = { Text("Host / IP") }, singleLine = true, modifier = Modifier.weight(2f))
+                        OutlinedTextField(state.portText, viewModel::setPort, label = { Text("Port") }, singleLine = true, modifier = Modifier.weight(1f))
+                    }
+                    OutlinedTextField(state.secretHex, viewModel::setSecret, label = { Text("Override Secret (32-hex)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BrassPrimaryButton("Connect", viewModel::connect, modifier = Modifier.weight(1f))
+                        GlassOutlinedButton("Probe", viewModel::probeInfo, modifier = Modifier.weight(1f))
+                    }
+                    GlassOutlinedButton("Scan Legacy Pairing QR (PLT1)", viewModel::openQr, modifier = Modifier.fillMaxWidth())
+                    GlassOutlinedButton(if (state.isScanning) "Stop mDNS Scan" else "Scan Local Wi-Fi", viewModel::toggleScan, modifier = Modifier.fillMaxWidth())
+                    for (dev in state.discovered) {
+                        GlassOutlinedButton("${dev.serviceName} (${dev.host}:${dev.port})", { viewModel.selectDiscovered(dev) }, modifier = Modifier.fillMaxWidth())
+                    }
+                    state.deviceInfo?.let { info ->
+                        DebossedWell(cornerRadius = 12.dp, contentPadding = PaddingValues(10.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("name=${info.name} v=${info.protocolVersion} paired=${info.paired}", style = MaterialTheme.typography.labelSmall.merge(AtelierTheme.monoTabular), color = c.inkPrimary)
+                                Text("boot=0x${info.bootId.toString(16)} heap=${info.freeHeap}B fs=${info.fsFreeBytes}B", style = MaterialTheme.typography.labelSmall.merge(AtelierTheme.monoTabular), color = c.inkSecondary)
+                            }
                         }
                     }
                 }
-                GlassOutlinedButton(label = "Configure ESP32 Router Wi-Fi", onClick = onOpenWifi, modifier = Modifier.fillMaxWidth())
             }
         }
     }
-
-    if (state.showQrScanner) {
-        QrScannerDialog(onQrScanned = viewModel::applyQr, onDismiss = viewModel::closeQr)
-    }
+    if (state.showQrScanner) QrScannerDialog(onQrScanned = viewModel::applyQr, onDismiss = viewModel::closeQr)
 }

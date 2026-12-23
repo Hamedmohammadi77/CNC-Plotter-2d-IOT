@@ -1,28 +1,16 @@
 package com.plotter.protocol
 
 object PayloadSizes {
-    const val MOTION: Int = 14
-    const val ARC: Int = 20
-    const val JOG: Int = 8
-    const val SYSTEM: Int = 2
-    const val CONFIG_GET: Int = 0
-    const val CONFIG: Int = 36
-    const val PING: Int = 12
-    const val AUTH_HANDSHAKE: Int = 36
-    const val WIFI_CONFIG: Int = 100
-    const val TELEMETRY: Int = 16
-    const val CMD_ACK: Int = 8
-    const val CONFIG_REPORT: Int = 48
-    const val PONG: Int = 20
-    const val AUTH_RESULT: Int = 8
-    const val AUTH_CHALLENGE: Int = 16
-    const val FILE_HEADER: Int = 16
+    const val MOTION = 14; const val ARC = 20; const val JOG = 8; const val SYSTEM = 2
+    const val CONFIG_GET = 0; const val CONFIG = 36; const val PING = 12
+    const val AUTH_HANDSHAKE = 36; const val WIFI_CONFIG = 100; const val PAIR_REQUEST = 4
+    const val TELEMETRY = 16; const val CMD_ACK = 8; const val CONFIG_REPORT = 52
+    const val PONG = 20; const val AUTH_RESULT = 8; const val AUTH_CHALLENGE = 16
+    const val DEBUG_TELEM = 16; const val PAIR_RESULT = 24; const val FILE_HEADER = 16
 }
 
 data class MotionPayload(
-    val seqId: Long,
-    val cmd: MotionCmd,
-    val flags: Int = 0,
+    val seqId: Long, val cmd: MotionCmd, val flags: Int = 0,
     val targetX: Short = ProtocolContract.COORD_UNCHANGED,
     val targetY: Short = ProtocolContract.COORD_UNCHANGED,
     val targetZ: Short = ProtocolContract.COORD_UNCHANGED,
@@ -30,35 +18,18 @@ data class MotionPayload(
 )
 
 data class ArcPayload(
-    val seqId: Long,
-    val flags: Int = 0,
-    val reserved: Int = 0,
-    val endX: Short,
-    val endY: Short,
-    val endZ: Short = ProtocolContract.COORD_UNCHANGED,
-    val centerDx: Short,
-    val centerDy: Short,
-    val stepDelayUs: Int = 0,
-    val maxChordErr: Int = 5
+    val seqId: Long, val flags: Int = 0, val reserved: Int = 0,
+    val endX: Short, val endY: Short, val endZ: Short = ProtocolContract.COORD_UNCHANGED,
+    val centerDx: Short, val centerDy: Short, val stepDelayUs: Int = 0, val maxChordErr: Int = 5
 )
 
-data class JogPayload(
-    val stepDelta: Int,
-    val stepDelayUs: Int = 0,
-    val axis: PlotterAxis,
-    val flags: Int = 0
-)
-
-data class SystemPayload(
-    val action: SystemAction,
-    val param: Int = 0
-)
+data class JogPayload(val stepDelta: Int, val stepDelayUs: Int = 0, val axis: PlotterAxis, val flags: Int = 0)
+data class SystemPayload(val action: SystemAction, val param: Int = 0)
 
 data class ConfigPayload(
     val flags: Int = ConfigFlags.PERSIST_NVS or ConfigFlags.APPLY_NOW,
     val backlashMode: BacklashMode = BacklashMode.FIRMWARE,
-    val axisInvertMask: Int = 0,
-    val reserved: Int = 0,
+    val axisInvertMask: Int = 0, val reserved: Int = 0,
     val backlashStepsX: Int = ProtocolContract.DEFAULT_BACKLASH_STEPS,
     val backlashStepsY: Int = ProtocolContract.DEFAULT_BACKLASH_STEPS,
     val defaultDrawDelayUs: Int = ProtocolContract.DEFAULT_DRAW_DELAY_US,
@@ -76,41 +47,27 @@ data class ConfigPayload(
     val stepsPerMmZX100: Int = ProtocolContract.DEFAULT_STEPS_PER_MM_X100,
     val coilIdleTimeoutMs: Int = ProtocolContract.DEFAULT_COIL_TIMEOUT_MS
 ) {
-    companion object {
-        fun default(): ConfigPayload = ConfigPayload()
-    }
+    companion object { fun default(): ConfigPayload = ConfigPayload() }
 }
 
-data class PingPayload(
-    val pingId: Long,
-    val clientTimeMs: Long
-)
+data class PingPayload(val pingId: Long, val clientTimeMs: Long)
 
-data class AuthHandshakePayload(
-    val clientNonce: Long,
-    val hmacSha256: ByteArray
-) {
-    init {
-        require(hmacSha256.size == 32)
-    }
-
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other !is AuthHandshakePayload) return false
-        return clientNonce == other.clientNonce && hmacSha256.contentEquals(other.hmacSha256)
-    }
-
+data class AuthHandshakePayload(val clientNonce: Long, val hmacSha256: ByteArray) {
+    init { require(hmacSha256.size == 32) }
+    override fun equals(other: Any?): Boolean =
+        this === other || (other is AuthHandshakePayload && clientNonce == other.clientNonce && hmacSha256.contentEquals(other.hmacSha256))
     override fun hashCode(): Int = 31 * clientNonce.hashCode() + hmacSha256.contentHashCode()
 }
 
 data class WifiConfigPayload(
-    val wifiMode: WifiMode,
-    val flags: Int = WifiFlags.PERSIST_NVS or WifiFlags.RECONNECT_NOW,
-    val ssid: String = "",
-    val password: String = ""
+    val wifiMode: WifiMode, val flags: Int = WifiFlags.PERSIST_NVS or WifiFlags.RECONNECT_NOW,
+    val ssid: String = "", val password: String = ""
 ) {
-    companion object {
-        const val SSID_FIELD_BYTES: Int = 33
-        const val PASSWORD_FIELD_BYTES: Int = 65
-    }
+    companion object { const val SSID_FIELD_BYTES = 33; const val PASSWORD_FIELD_BYTES = 65 }
 }
+
+data class PairRequestPayload(
+    val protocolVersion: Int = ProtocolContract.PROTOCOL_VERSION,
+    val flags: Int = 0,
+    val reserved: Int = 0
+)

@@ -441,36 +441,93 @@ object DocumentVectorEngine {
                     val cols = max(block.headers.size, block.rows.maxOfOrNull { it.size } ?: 0)
                     if (cols == 0) continue
                     val cellH = (baseH * 0.84f).coerceAtLeast(1.9f)
-                    val rowH = cellH * 1.95f
                     val colW = usableW / cols
+                    val innerColW = (colW - 2.4f).coerceAtLeast(3f)
                     val allRows = listOf(block.headers) + block.rows
-                    val tableH = rowH * allRows.size
-                    newPageIfNeeded(tableH.coerceAtMost(bed.maxYMm - margin * 2f))
-
+                    val mathRegex = Regex("\\\\(frac|sqrt|sum|int|vec|hat|overline)\\b")
+                    fun wrapCellText(rawText: String): List<String> {
+                        val cleaned = LatexMathEngine.replaceMacrosForDisplay(rawText)
+                        val outLines = ArrayList<String>()
+                        var cur = ""
+                        for (word in cleaned.split(Regex("\\s+")).filter { it.isNotEmpty() }) {
+                            if (HersheyStrokeFont.measureWidth(word, cellH) > innerColW) {
+                                if (cur.isNotEmpty()) { outLines.add(cur); cur = "" }
+                                val chunk = StringBuilder()
+                                for (ch in word) {
+                                    val next = chunk.toString() + ch
+                                    if (chunk.isNotEmpty() && HersheyStrokeFont.measureWidth(next, cellH) > innerColW) {
+                                        outLines.add(chunk.toString()); chunk.setLength(0)
+                                    }
+                                    chunk.append(ch)
+                                }
+                                if (chunk.isNotEmpty()) cur = chunk.toString()
+                            } else {
+                                val cand = if (cur.isEmpty()) word else "$cur $word"
+                                if (cur.isNotEmpty() && HersheyStrokeFont.measureWidth(cand, cellH) > innerColW) {
+                                    outLines.add(cur); cur = word
+                                } else cur = cand
+                            }
+                        }
+                        if (cur.isNotEmpty()) outLines.add(cur)
+                        return if (outLines.isEmpty()) listOf("") else outLines
+                    }
+                    val renderedCells = allRows.mapIndexed { ri, row ->
+                        val bold = ri == 0 && options.boldDoublePass
+                        (0 until cols).map { ci ->
+                            val raw = row.getOrElse(ci) { "" }.trim()
+                            val hasStructuredMath = raw.contains('$') || mathRegex.containsMatchIn(raw)
+                            if (hasStructuredMath) {
+                                val expr = raw.trim('$').trim()
+                                val box = LatexMathEngine.layout(LatexMathEngine.parse(expr), cellH * 0.92f, doublePassBold = bold)
+                                Triple(box, emptyList<String>(), max(cellH * 1.45f, box.totalHeight) + cellH * 0.7f)
+                            } else {
+                                val wrapped = wrapCellText(raw)
+                                Triple(null, wrapped, (wrapped.size * (cellH * 1.45f)) + cellH * 0.6f)
+                            }
+                        }
+                    }
+                    val lineStep = cellH * 1.45f
+                    val rowHeights = renderedCells.map { colsCells -> colsCells.maxOf { it.third } }
+                    newPageIfNeeded(rowHeights.getOrElse(0) { baseH } + rowHeights.getOrElse(1) { 0f })
                     var ty = cursorY
-                    val tableTop = ty
-                    for (ri in allRows.indices) {
-                        val row = allRows[ri]
+                    var segmentTop = ty
+                    for (ri in renderedCells.indices) {
+                        val rh = rowHeights[ri]
+                        if (ri > 0 && ty - rh < bottomY && curPage.isNotEmpty()) {
+                            curPage.add(Polyline(listOf(Point2D(margin, ty), Point2D(margin + usableW, ty))))
+                            for (ci in 0..cols) {
+                                val vx = margin + ci * colW
+                                curPage.add(Polyline(listOf(Point2D(vx, segmentTop), Point2D(vx, ty))))
+                            }
+                            curPage = ArrayList()
+                            pages.add(curPage)
+                            cursorY = topY
+                            ty = cursorY
+                            segmentTop = ty
+                        }
                         curPage.add(Polyline(listOf(Point2D(margin, ty), Point2D(margin + usableW, ty))))
                         for (ci in 0 until cols) {
-                            val rawCell = row.getOrElse(ci) { "" }
-                            val cellText = LatexMathEngine.replaceMacrosForDisplay(rawCell)
-                            val (cLines, _) = HersheyStrokeFont.renderString(
-                                text = cellText,
-                                startX = margin + ci * colW + 1.2f,
-                                baselineY = ty - rowH + cellH * 0.55f,
-                                capHeightMm = cellH,
-                                doublePassBold = (ri == 0 && options.boldDoublePass)
-                            )
-                            curPage.addAll(cLines)
+                            val (mathBox, cellLines, _) = renderedCells[ri][ci]
+                            val cellLeft = margin + ci * colW + 1.2f
+                            if (mathBox != null) {
+                                val scale = (innerColW / mathBox.width.coerceAtLeast(0.1f)).coerceAtMost(1f)
+                                val baseY = ty - cellH * 0.35f - mathBox.ascent * scale
+                                for (pl in mathBox.polylines) {
+                                    curPage.add(pl.copy(points = pl.points.map { Point2D(cellLeft + it.xMm * scale, baseY + it.yMm * scale) }))
+                                }
+                            } else {
+                                for (li in cellLines.indices) {
+                                    val baseLineY = ty - cellH * 0.3f - (li + 1) * lineStep + cellH * 0.35f
+                                    curPage.addAll(HersheyStrokeFont.renderString(cellLines[li], cellLeft, baseLineY, cellH, doublePassBold = (ri == 0 && options.boldDoublePass)).first)
+                                }
+                            }
                         }
-                        ty -= rowH
+                        ty -= rh
                     }
-                    // Bottom & vertical borders
                     curPage.add(Polyline(listOf(Point2D(margin, ty), Point2D(margin + usableW, ty))))
                     for (ci in 0..cols) {
                         val vx = margin + ci * colW
-                        curPage.add(Polyline(listOf(Point2D(vx, tableTop), Point2D(vx, ty))))
+                        curPage.add(Polyline(listOf(Point2D(vx, segmentTop), Point2D(vx, ty))))
                     }
                     cursorY = ty - baseH * 0.7f
                 }

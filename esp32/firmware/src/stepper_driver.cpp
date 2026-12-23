@@ -30,6 +30,7 @@ void StepperDriver::initialize() {
             gpio_set_level(static_cast<gpio_num_t>(MOTOR_AXIS_PINS[axis][coil]), 0);
         }
         phaseIndex[axis] = 0U;
+        physicalCoilPattern[axis].store(0U, std::memory_order_relaxed);
     }
     coilStateMask.store(0U, std::memory_order_release);
     lastStepTimestampUs.store(esp_timer_get_time(), std::memory_order_release);
@@ -74,10 +75,12 @@ void StepperDriver::writeRawPhysicalPattern(uint8_t physicalAxis, uint8_t phaseP
     if (physicalAxis >= 3U) {
         return;
     }
+    const uint8_t nibble = phasePattern & 0x0FU;
     for (uint8_t coil = 0U; coil < 4U; ++coil) {
-        const int level = ((phasePattern >> coil) & 0x01U) ? 1 : 0;
+        const int level = ((nibble >> coil) & 0x01U) ? 1 : 0;
         gpio_set_level(static_cast<gpio_num_t>(MOTOR_AXIS_PINS[physicalAxis][coil]), level);
     }
+    physicalCoilPattern[physicalAxis].store(nibble, std::memory_order_release);
 }
 
 void StepperDriver::deenergizeAll() {
@@ -100,6 +103,11 @@ void StepperDriver::enforceThermalWatchdog(uint16_t idleTimeoutMs) {
 
 uint8_t StepperDriver::activeCoilMask() const {
     return coilStateMask.load(std::memory_order_acquire);
+}
+
+uint8_t StepperDriver::coilPatternNibble(PlotterAxis logicalAxis, uint8_t axisInvertMask) const {
+    const uint8_t physicalAxis = resolvePhysicalAxis(logicalAxis, axisInvertMask);
+    return physicalCoilPattern[physicalAxis].load(std::memory_order_acquire);
 }
 
 }

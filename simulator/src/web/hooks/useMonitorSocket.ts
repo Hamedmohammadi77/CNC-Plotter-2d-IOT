@@ -18,17 +18,23 @@ export function useMonitorSocket() {
       wsRef.current = ws;
       ws.onopen = () => setConnected(true);
       ws.onmessage = (ev) => {
-        const msg = JSON.parse(String(ev.data));
+        let msg: { type?: string; data?: any; mode?: string; backlash?: BacklashMarker[] };
+        try {
+          msg = JSON.parse(String(ev.data));
+        } catch {
+          return;
+        }
         if (msg.type === 'snapshot') setSnapshot(msg.data);
         else if (msg.type === 'wire') setWireLog((prev) => [...prev.slice(-249), msg.data]);
         else if (msg.type === 'wire_batch') setWireLog(msg.data);
         else if (msg.type === 'strokes') {
+          const bl = msg.backlash ?? [];
           if (msg.mode === 'full') {
             setStrokes(msg.data);
-            setBacklash(msg.backlash);
+            setBacklash(bl);
           } else {
             if (msg.data.length > 0) setStrokes((p) => [...p, ...msg.data].slice(-20000));
-            if (msg.backlash.length > 0) setBacklash((p) => [...p, ...msg.backlash].slice(-1000));
+            if (bl.length > 0) setBacklash((p) => [...p, ...bl].slice(-1000));
           }
         }
       };

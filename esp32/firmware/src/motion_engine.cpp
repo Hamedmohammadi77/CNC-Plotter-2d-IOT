@@ -29,6 +29,7 @@ void MotionEngine::startTask() {
 
 void MotionEngine::triggerEmergencyStopImmediate() {
     gMachine.estopRequested.store(true, std::memory_order_release);
+    gMachine.calAbortRequested.store(true, std::memory_order_release);
     gStepperDriver.deenergizeAll();
     gMachine.systemState.store(PLOTTER_STATE_ESTOP_LATCH, std::memory_order_release);
 }
@@ -97,6 +98,8 @@ void MotionEngine::runLoop() {
             handleImmediateTasks();
             handlePendingJog();
             handlePendingMoveTo();
+        } else if (state == PLOTTER_STATE_CALIBRATING) {
+            handleCalibrationLoop();
         } else if (state == PLOTTER_STATE_STREAMING) {
             if (hasInterruptedBlock || !gMachine.motionQueue.isEmpty()) {
                 executeQueuedBlock();
@@ -124,6 +127,12 @@ void MotionEngine::handleControlRequests() {
     if (gMachine.estopRequested.load(std::memory_order_acquire)) {
         handleEmergencyStop();
     }
+    if (gMachine.resetDirX.exchange(false, std::memory_order_acq_rel)) {
+        lastMotionDirectionX = 0;
+    }
+    if (gMachine.resetDirY.exchange(false, std::memory_order_acq_rel)) {
+        lastMotionDirectionY = 0;
+    }
     if (gMachine.flushQueueRequested.load(std::memory_order_acquire)) {
         gMachine.motionQueue.drainByConsumer();
         hasInterruptedBlock = false;
@@ -142,12 +151,82 @@ void MotionEngine::handleEmergencyStop() {
     gMachine.motionQueue.drainByConsumer();
     gMachine.pauseRequested.store(false, std::memory_order_release);
     gMachine.resumeRequested.store(false, std::memory_order_release);
+    gMachine.calAbortRequested.store(false, std::memory_order_release);
+    gMachine.calStepPending.store(false, std::memory_order_release);
+    gMachine.calStepReady.store(false, std::memory_order_release);
+    gMachine.calActive.store(false, std::memory_order_release);
     gMachine.isOfflineJobActive.store(false, std::memory_order_release);
     gMachine.isDryRunActive.store(false, std::memory_order_release);
     gMachine.systemState.store(PLOTTER_STATE_ESTOP_LATCH, std::memory_order_release);
     gMachine.estopRequested.store(false, std::memory_order_release);
+    lastMotionDirectionX = 0;
+    lastMotionDirectionY = 0;
     hasSavedPauseZ = false;
     hasInterruptedBlock = false;
+}
+
+void MotionEngine::handleCalibrationLoop() {
+    if (gMachine.calAbortRequested.load(std::memory_order_acquire)) {
+        const bool hadSteps = gMachine.calStepSeq.load(std::memory_order_acquire) > 0U;
+        gMachine.calAbortRequested.store(false, std::memory_order_release);
+        gMachine.calStepPending.store(false, std::memory_order_release);
+        gMachine.calStepReady.store(false, std::memory_order_release);
+        gMachine.calActive.store(false, std::memory_order_release);
+        calBacklashForward = true;
+        lastMotionDirectionX = 0;
+        lastMotionDirectionY = 0;
+        if (hadSteps) {
+            gMachine.isZeroed.store(false, std::memory_order_release);
+        }
+        gStepperDriver.deenergizeAll();
+        if (!gMachine.estopRequested.load(std::memory_order_acquire)) {
+            gMachine.systemState.store(PLOTTER_STATE_IDLE, std::memory_order_release);
+        }
+        return;
+    }
+
+    if (!gMachine.calStepPending.exchange(false, std::memory_order_acq_rel)) {
+        return;
+    }
+
+    if (gMachine.calStepSeq.load(std::memory_order_acquire) == 0U) {
+        calBacklashForward = true;
+    }
+    const uint8_t mode = gMachine.calMode.load(std::memory_order_acquire);
+    int32_t curX = gMachine.currentStepsX.load(std::memory_order_relaxed);
+    int32_t curY = gMachine.currentStepsY.load(std::memory_order_relaxed);
+
+    bool moved = true;
+    if (mode == PLOTTER_CAL_PROBE_POS_X) {
+        const int32_t target = std::clamp(curX + CAL_PROBE_STEP_DELTA, -CAL_MAX_ABS_STEPS, CAL_MAX_ABS_STEPS);
+        moved = stepSingleAxisToTarget(PLOTTER_AXIS_X, target, CAL_PROBE_DELAY_US, true, false);
+    } else if (mode == PLOTTER_CAL_PROBE_NEG_X) {
+        const int32_t target = std::clamp(curX - CAL_PROBE_STEP_DELTA, -CAL_MAX_ABS_STEPS, CAL_MAX_ABS_STEPS);
+        moved = stepSingleAxisToTarget(PLOTTER_AXIS_X, target, CAL_PROBE_DELAY_US, true, false);
+    } else if (mode == PLOTTER_CAL_PROBE_POS_Y) {
+        const int32_t target = std::clamp(curY + CAL_PROBE_STEP_DELTA, -CAL_MAX_ABS_STEPS, CAL_MAX_ABS_STEPS);
+        moved = stepSingleAxisToTarget(PLOTTER_AXIS_Y, target, CAL_PROBE_DELAY_US, true, false);
+    } else if (mode == PLOTTER_CAL_PROBE_NEG_Y) {
+        const int32_t target = std::clamp(curY - CAL_PROBE_STEP_DELTA, -CAL_MAX_ABS_STEPS, CAL_MAX_ABS_STEPS);
+        moved = stepSingleAxisToTarget(PLOTTER_AXIS_Y, target, CAL_PROBE_DELAY_US, true, false);
+    } else if (mode == PLOTTER_CAL_PROBE_BACKLASH_X) {
+        const int32_t delta = calBacklashForward ? CAL_BACKLASH_STEP_DELTA : -CAL_BACKLASH_STEP_DELTA;
+        calBacklashForward = !calBacklashForward;
+        const int32_t target = std::clamp(curX + delta, -CAL_MAX_ABS_STEPS, CAL_MAX_ABS_STEPS);
+        moved = stepSingleAxisToTarget(PLOTTER_AXIS_X, target, CAL_PROBE_DELAY_US, true, false);
+    } else if (mode == PLOTTER_CAL_PROBE_BACKLASH_Y) {
+        const int32_t delta = calBacklashForward ? CAL_BACKLASH_STEP_DELTA : -CAL_BACKLASH_STEP_DELTA;
+        calBacklashForward = !calBacklashForward;
+        const int32_t target = std::clamp(curY + delta, -CAL_MAX_ABS_STEPS, CAL_MAX_ABS_STEPS);
+        moved = stepSingleAxisToTarget(PLOTTER_AXIS_Y, target, CAL_PROBE_DELAY_US, true, false);
+    }
+
+    gStepperDriver.deenergizeAll();
+    if (moved && !gMachine.calAbortRequested.load(std::memory_order_acquire) &&
+        !gMachine.estopRequested.load(std::memory_order_acquire)) {
+        gMachine.calStepSeq.fetch_add(1U, std::memory_order_release);
+        gMachine.calStepReady.store(true, std::memory_order_release);
+    }
 }
 
 void MotionEngine::handlePauseTransition() {
@@ -209,22 +288,16 @@ bool MotionEngine::safeMoveToSteps(
         ? cfg.default_rapid_delay_us
         : std::max<uint16_t>(stepDelayUs, PLOTTER_MIN_STEP_DELAY_US);
 
-    // 1. Lift pen up first and wait for settle
     const int32_t liftZ = gMachine.fixedMmToSteps(PLOTTER_AXIS_Z, cfg.z_up_pos);
     bool ok = stepSingleAxisToTarget(PLOTTER_AXIS_Z, liftZ, cfg.default_z_delay_us, false) &&
               dwellMillisecondsInterruptible(cfg.pen_settle_ms, false);
 
-    // 2. Move X axis to target first
     if (ok) {
         ok = stepSingleAxisToTarget(PLOTTER_AXIS_X, safeX, moveDelay, false);
     }
-
-    // 3. Then move Y axis to target
     if (ok) {
         ok = stepSingleAxisToTarget(PLOTTER_AXIS_Y, safeY, moveDelay, false);
     }
-
-    // 4. Optional Z to 0 (only when HOME_XYZ is requested)
     if (ok && homeZToZero) {
         ok = stepSingleAxisToTarget(PLOTTER_AXIS_Z, 0, cfg.default_z_delay_us, false);
     }
@@ -494,7 +567,8 @@ bool MotionEngine::stepSingleAxisToTarget(
     PlotterAxis axis,
     int32_t targetSteps,
     uint16_t stepDelayUs,
-    bool allowInterrupt
+    bool allowInterrupt,
+    bool applyBacklash
 ) {
     int32_t current = 0;
     if (axis == PLOTTER_AXIS_X) current = gMachine.currentStepsX.load(std::memory_order_relaxed);
@@ -510,7 +584,7 @@ bool MotionEngine::stepSingleAxisToTarget(
     const int32_t stepCount = std::abs(delta);
     const uint16_t effectiveDelay = std::max<uint16_t>(stepDelayUs, PLOTTER_MIN_STEP_DELAY_US);
 
-    if (axis == PLOTTER_AXIS_X || axis == PLOTTER_AXIS_Y) {
+    if (applyBacklash && (axis == PLOTTER_AXIS_X || axis == PLOTTER_AXIS_Y)) {
         injectBacklashIfReversed(axis, dir, effectiveDelay);
     }
 
@@ -519,7 +593,8 @@ bool MotionEngine::stepSingleAxisToTarget(
     uint32_t yieldCounter = 0U;
 
     for (int32_t step = 0; step < stepCount; ++step) {
-        if (gMachine.estopRequested.load(std::memory_order_acquire)) {
+        if (gMachine.estopRequested.load(std::memory_order_acquire) ||
+            gMachine.calAbortRequested.load(std::memory_order_acquire)) {
             return false;
         }
         if (allowInterrupt && gMachine.pauseRequested.load(std::memory_order_acquire)) {
@@ -560,7 +635,8 @@ void MotionEngine::injectBacklashIfReversed(PlotterAxis axis, int8_t nextDirecti
 }
 
 void MotionEngine::waitStepInterval(uint16_t delayUs, uint32_t& yieldCounter) {
-    const int64_t deadlineUs = esp_timer_get_time() + static_cast<int64_t>(delayUs);
+    const int64_t startUs = esp_timer_get_time();
+    const int64_t deadlineUs = startUs + static_cast<int64_t>(delayUs);
     while (true) {
         const int64_t remainingUs = deadlineUs - esp_timer_get_time();
         if (remainingUs <= 0) {
@@ -574,6 +650,9 @@ void MotionEngine::waitStepInterval(uint16_t delayUs, uint32_t& yieldCounter) {
             break;
         }
     }
+    const int64_t actualUs = esp_timer_get_time() - startUs;
+    const int64_t diff = actualUs - static_cast<int64_t>(delayUs);
+    gMachine.recordStepJitterUs(static_cast<uint32_t>(diff >= 0 ? diff : -diff));
     ++yieldCounter;
     if (yieldCounter >= 100U) {
         vTaskDelay(1);

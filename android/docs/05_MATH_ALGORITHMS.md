@@ -1,4 +1,4 @@
-> **Canonical Contract Notice (v1.1):** Backlash compensation is owned by ESP32 firmware (`backlash_mode = 1`). Android streams pure geometric `0.01 mm` coordinates and MUST NOT double-compensate unless `backlash_mode == 0`.
+> **Canonical Contract Notice (v2):** Backlash compensation is owned by ESP32 firmware (`backlash_mode = 1`). Android streams pure geometric `0.01 mm` coordinates and MUST NOT double-compensate unless `backlash_mode == 0`.
 
 
 # 05_MATH_ALGORITHMS.md

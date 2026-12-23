@@ -1,4 +1,4 @@
-> **Canonical Contract Notice (v1.1):** Pinout profile is selectable via `BOARD_PINOUT_V1_PROTOTYPE` in `esp32/firmware/include/board_config.h` (`1` = v1 prototype wiring, `0` = table below). Axis inversion/swap is runtime-configurable via `axis_invert_mask`.
+> **Canonical Contract Notice (v2):** Pinout profile is selectable via `BOARD_PINOUT_V1_PROTOTYPE` in `esp32/firmware/include/board_config.h` (`1` = v1 prototype wiring, `0` = table below). Axis inversion/swap is runtime-configurable via `axis_invert_mask`.
 
 # 02_HARDWARE_LIMITS_MAP.md
 # Hardware Topology, Pinout Allocations & Electrical Constraints

@@ -7,3 +7,5 @@ export { createEsp32Board, type Esp32BoardHandle } from './Esp32Board';
 export { createBreadboardWires, type BreadboardWiresHandle } from './BreadboardWires';
 export { createJoystickHw504, type JoystickHw504Handle } from './JoystickHw504';
 export { createKeypad4x4, KEYPAD_LABELS, type Keypad4x4Handle } from './Keypad4x4';
+export { createTactileButtons, type TactileAction, type TactileButtonsHandle } from './TactileButtons';
+export { createTwinOverlays, type TwinOverlaysHandle } from './TwinOverlays';

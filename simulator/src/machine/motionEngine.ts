@@ -1,4 +1,6 @@
 import {
+  CalProbeMode,
+  DebugFlags,
   ErrorCode,
   JogFlags,
   MotionCmd,
@@ -10,12 +12,12 @@ import {
   SystemState
 } from '../protocol/constants.ts';
 import { decodeDownstreamFrame } from '../protocol/messageCodec.ts';
-import type { JogPayload, MotionPayload, PltFile, TelemetryPayload } from '../protocol/types.ts';
+import type { DebugTelemPayload, JogPayload, MotionPayload, PltFile, TelemetryPayload } from '../protocol/types.ts';
 import { VirtualMechanics } from './mechanics.ts';
 import type { BacklashMarker, StrokeRecord } from './types.ts';
 
 type Phase =
-  | { kind: 'move'; tx: number; ty: number; tz: number; delayUs: number; seqId: number; ink: boolean; remUs: number }
+  | { kind: 'move'; tx: number; ty: number; tz: number; delayUs: number; seqId: number; ink: boolean; remUs: number; applyBacklash?: boolean }
   | { kind: 'dwell'; remUs: number };
 
 interface ActiveExec {
@@ -35,6 +37,10 @@ type ImmediateTask =
 const MAX_STROKES = 20_000;
 const MAX_BACKLASH_MARKERS = 1_000;
 const UNSET = -2147483648;
+const CAL_PROBE_STEP_DELTA = 32;
+const CAL_BACKLASH_STEP_DELTA = 64;
+const CAL_PROBE_DELAY_US = 2200;
+const CAL_MAX_ABS_STEPS = 13000;
 
 export class VirtualMotionEngine {
   state: number = SystemState.IDLE;
@@ -45,6 +51,14 @@ export class VirtualMotionEngine {
   isDryRunActive = false;
   offlineTotal = 0;
   offlineQueued = 0;
+  queueHighWater = 0;
+  buttonMask = 0;
+  calActive = false;
+  calMode: number = CalProbeMode.POS_X;
+  calStepPending = false;
+  calStepReady = false;
+  calStepSeq = 0;
+  private calBacklashForward = true;
   strokes: StrokeRecord[] = [];
   backlashMarkers: BacklashMarker[] = [];
   chiptunes: Array<{ id: number; ts: number }> = [];
@@ -97,13 +111,36 @@ export class VirtualMotionEngine {
     };
   }
 
+  debugTelemetry(freeHeap: number, paired: boolean, rssiDbm: number): DebugTelemPayload {
+    const [px, py, pz] = this.mechanics.coilPhase;
+    let dflags = 0;
+    if (paired) dflags |= DebugFlags.PAIRED;
+    if (this.calActive) dflags |= DebugFlags.CAL_ACTIVE;
+    if (this.calStepReady) dflags |= DebugFlags.CAL_STEP_READY;
+    const energizedAxes = (this.mechanics.coilMask & 1 ? 1 : 0) + (this.mechanics.coilMask & 2 ? 1 : 0) + (this.mechanics.coilMask & 4 ? 1 : 0);
+    return {
+      freeHeap,
+      maxStepJitterUs: this.activeExec ? 14 : 2,
+      chipTempX10C: 365 + energizedAxes * 18,
+      coilPhaseXy: (px & 0x0f) | ((py & 0x0f) << 4),
+      coilPhaseZ: pz & 0x0f,
+      queueHighWater: this.queueHighWater,
+      rssiDbm,
+      buttonMask: this.buttonMask,
+      debugFlags: dflags,
+      calStepSeq: this.calStepSeq
+    };
+  }
+
   enqueueMotion(m: MotionPayload): number {
+    if (m.cmd < MotionCmd.LINEAR_MOVE || m.cmd > MotionCmd.DWELL) return ErrorCode.INVALID_FRAME;
     if (this.state !== SystemState.STREAMING || this.isOfflineJobActive) return ErrorCode.INVALID_STATE;
     if (this.ring.length >= PROTO.RING_CAP) {
       this.activeError = ErrorCode.BUFFER_OVERRUN;
       return ErrorCode.BUFFER_OVERRUN;
     }
     this.ring.push(m);
+    if (this.ring.length > this.queueHighWater) this.queueHighWater = this.ring.length;
     return ErrorCode.NONE;
   }
 
@@ -126,21 +163,21 @@ export class VirtualMotionEngine {
     const sx = tx - this.mechanics.stepsX;
     const sy = ty - this.mechanics.stepsY;
     if (sx === 0 && sy === 0) return false;
-    const px = this.mechanics.currentXFixed;
-    const py = this.mechanics.currentYFixed;
+    const px = this.mechanics.physicalXMm;
+    const py = this.mechanics.physicalYMm;
     const fired = this.mechanics.moveSteps(sx, sy, 0, nowMs);
     for (const ev of fired) {
-      this.backlashMarkers.push({ xMm: px / 100, yMm: py / 100, axis: ev.axis, steps: ev.steps });
+      this.backlashMarkers.push({ xMm: px, yMm: py, axis: ev.axis, steps: ev.steps });
       if (this.backlashMarkers.length > MAX_BACKLASH_MARKERS) this.backlashMarkers.shift();
     }
-    const nx = this.mechanics.currentXFixed;
-    const ny = this.mechanics.currentYFixed;
-    if (px !== nx || py !== ny) {
+    const nx = this.mechanics.physicalXMm;
+    const ny = this.mechanics.physicalYMm;
+    if (Math.abs(nx - px) > 1e-4 || Math.abs(ny - py) > 1e-4) {
       this.strokes.push({
-        x1Mm: px / 100,
-        y1Mm: py / 100,
-        x2Mm: nx / 100,
-        y2Mm: ny / 100,
+        x1Mm: px,
+        y1Mm: py,
+        x2Mm: nx,
+        y2Mm: ny,
         zMm: this.mechanics.currentZFixed / 100,
         penDown: this.mechanics.isPenDown && !this.isDryRunActive,
         seqId: this.lastAckSeq
@@ -221,6 +258,34 @@ export class VirtualMotionEngine {
         if (this.state !== SystemState.IDLE || this.pendingImm || this.activeExec) return ErrorCode.INVALID_STATE;
         this.pendingImm = { kind: 'pen_down' };
         return ErrorCode.NONE;
+      case SystemAction.CAL_BEGIN:
+        if (this.state !== SystemState.IDLE || this.pendingImm || this.activeExec) return ErrorCode.INVALID_STATE;
+        if (param > CalProbeMode.MANUAL) return ErrorCode.INVALID_FRAME;
+        this.calMode = param;
+        this.calStepSeq = 0;
+        this.calStepPending = false;
+        this.calStepReady = false;
+        this.calBacklashForward = true;
+        this.calActive = true;
+        this.activeError = ErrorCode.NONE;
+        this.state = SystemState.CALIBRATING;
+        return ErrorCode.NONE;
+      case SystemAction.CAL_ABORT:
+        if (this.state !== SystemState.CALIBRATING) return ErrorCode.INVALID_STATE;
+        this.abortCalNow();
+        return ErrorCode.NONE;
+      case SystemAction.CAL_STEP_DONE:
+        if (this.state !== SystemState.CALIBRATING) return ErrorCode.INVALID_STATE;
+        if (param === 0) {
+          this.calStepReady = false;
+          this.calStepPending = true;
+          return ErrorCode.NONE;
+        }
+        if (param === 1) {
+          this.calStepPending = false;
+          return ErrorCode.NONE;
+        }
+        return ErrorCode.INVALID_FRAME;
       default:
         return ErrorCode.UNSUPPORTED_MSG;
     }
@@ -253,7 +318,24 @@ export class VirtualMotionEngine {
     if (this.state === SystemState.STREAMING && !this.isOfflineJobActive) {
       this.activeError = ErrorCode.COMM_TIMEOUT;
       this.pauseNow(nowMs);
+    } else if (this.state === SystemState.CALIBRATING) {
+      this.activeError = ErrorCode.COMM_TIMEOUT;
+      this.abortCalNow();
     }
+  }
+
+  abortCalNow(): void {
+    const hadSteps = this.calStepSeq > 0;
+    this.calActive = false;
+    this.calStepPending = false;
+    this.calStepReady = false;
+    this.calBacklashForward = true;
+    this.mechanics.resetDirectionHistory(true, true);
+    if (hadSteps) this.mechanics.isZeroed = false;
+    this.activeExec = null;
+    this.activeDelayUs = 0;
+    this.mechanics.deenergizeAll();
+    if (this.state === SystemState.CALIBRATING) this.state = SystemState.IDLE;
   }
 
   latchSoftLimitError(): void { this.activeError = ErrorCode.SOFT_LIMIT_EXCEEDED; }
@@ -263,11 +345,16 @@ export class VirtualMotionEngine {
     this.offlineQueue = [];
     this.offlineTotal = 0;
     this.offlineQueued = 0;
+    this.queueHighWater = 0;
     this.activeExec = null;
     this.interrupted = null;
     this.savedPauseZ = null;
     this.pendingJog = null;
     this.pendingImm = null;
+    this.calActive = false;
+    this.calStepPending = false;
+    this.calStepReady = false;
+    this.calStepSeq = 0;
     this.lastAckSeq = 0;
     this.activeDelayUs = 0;
     this.activeError = ErrorCode.NONE;
@@ -333,6 +420,7 @@ export class VirtualMotionEngine {
 
   private estopNow(): void {
     this.mechanics.deenergizeAll();
+    this.mechanics.resetDirectionHistory(true, true);
     this.ring = [];
     this.offlineQueue = [];
     this.activeExec = null;
@@ -340,6 +428,9 @@ export class VirtualMotionEngine {
     this.savedPauseZ = null;
     this.pendingJog = null;
     this.pendingImm = null;
+    this.calActive = false;
+    this.calStepPending = false;
+    this.calStepReady = false;
     this.isOfflineJobActive = false;
     this.isDryRunActive = false;
     this.activeDelayUs = 0;
@@ -351,6 +442,7 @@ export class VirtualMotionEngine {
     while (this.freeSlots > 4 && this.offlineQueue.length > 0) {
       this.ring.push(this.offlineQueue.shift()!);
       this.offlineQueued++;
+      if (this.ring.length > this.queueHighWater) this.queueHighWater = this.ring.length;
     }
     if (this.offlineQueue.length === 0 && this.ring.length === 0 && !this.activeExec) {
       this.isOfflineJobActive = false;
@@ -372,11 +464,46 @@ export class VirtualMotionEngine {
         this.pendingImm = null;
         this.activeExec = this.buildImm(imm, nowMs);
       }
+    } else if (this.state === SystemState.CALIBRATING) {
+      if (this.calStepPending) {
+        this.calStepPending = false;
+        this.activeExec = this.buildCalStep();
+      }
     } else if (this.state === SystemState.STREAMING) {
       const m = this.interrupted ?? this.ring.shift() ?? null;
       this.interrupted = null;
       if (m) this.activeExec = this.buildMotion(m);
     }
+  }
+
+  private buildCalStep(): ActiveExec | null {
+    const curX = this.mechanics.stepsX;
+    const curY = this.mechanics.stepsY;
+    let tx = curX;
+    let ty = curY;
+    if (this.calMode === CalProbeMode.POS_X) tx = Math.min(CAL_MAX_ABS_STEPS, curX + CAL_PROBE_STEP_DELTA);
+    else if (this.calMode === CalProbeMode.NEG_X) tx = Math.max(-CAL_MAX_ABS_STEPS, curX - CAL_PROBE_STEP_DELTA);
+    else if (this.calMode === CalProbeMode.POS_Y) ty = Math.min(CAL_MAX_ABS_STEPS, curY + CAL_PROBE_STEP_DELTA);
+    else if (this.calMode === CalProbeMode.NEG_Y) ty = Math.max(-CAL_MAX_ABS_STEPS, curY - CAL_PROBE_STEP_DELTA);
+    else if (this.calMode === CalProbeMode.BACKLASH_X) {
+      const d = this.calBacklashForward ? CAL_BACKLASH_STEP_DELTA : -CAL_BACKLASH_STEP_DELTA;
+      this.calBacklashForward = !this.calBacklashForward;
+      tx = Math.max(-CAL_MAX_ABS_STEPS, Math.min(CAL_MAX_ABS_STEPS, curX + d));
+    } else if (this.calMode === CalProbeMode.BACKLASH_Y) {
+      const d = this.calBacklashForward ? CAL_BACKLASH_STEP_DELTA : -CAL_BACKLASH_STEP_DELTA;
+      this.calBacklashForward = !this.calBacklashForward;
+      ty = Math.max(-CAL_MAX_ABS_STEPS, Math.min(CAL_MAX_ABS_STEPS, curY + d));
+    }
+    return {
+      phases: [{ kind: 'move', tx, ty, tz: this.mechanics.stepsZ, delayUs: CAL_PROBE_DELAY_US, seqId: 0, ink: false, remUs: -1, applyBacklash: false }],
+      deenergize: true,
+      onComplete: () => {
+        if (this.state === SystemState.CALIBRATING && this.calActive) {
+          this.calStepSeq = (this.calStepSeq + 1) & 0xffff;
+          this.calStepReady = true;
+        }
+      }
+    };
   }
 
   private buildJog(j: JogPayload): ActiveExec {
@@ -502,26 +629,26 @@ export class VirtualMotionEngine {
     }
     const needUs = p.remUs < 0 ? rem * p.delayUs : p.remUs;
     this.activeDelayUs = p.delayUs;
-    const px = this.mechanics.currentXFixed;
-    const py = this.mechanics.currentYFixed;
+    const px = this.mechanics.physicalXMm;
+    const py = this.mechanics.physicalYMm;
     const full = budgetUs >= needUs;
     const sx = full ? dx : Math.round(dx * (budgetUs / needUs));
     const sy = full ? dy : Math.round(dy * (budgetUs / needUs));
     const sz = full ? dz : Math.round(dz * (budgetUs / needUs));
     if (sx !== 0 || sy !== 0 || sz !== 0) {
-      const fired = this.mechanics.moveSteps(sx, sy, sz, nowMs);
+      const fired = this.mechanics.moveSteps(sx, sy, sz, nowMs, p.applyBacklash ?? true);
       for (const ev of fired) {
-        this.backlashMarkers.push({ xMm: px / 100, yMm: py / 100, axis: ev.axis, steps: ev.steps });
+        this.backlashMarkers.push({ xMm: px, yMm: py, axis: ev.axis, steps: ev.steps });
         if (this.backlashMarkers.length > MAX_BACKLASH_MARKERS) this.backlashMarkers.shift();
       }
-      const nx = this.mechanics.currentXFixed;
-      const ny = this.mechanics.currentYFixed;
-      if (p.ink && (px !== nx || py !== ny)) {
+      const nx = this.mechanics.physicalXMm;
+      const ny = this.mechanics.physicalYMm;
+      if (p.ink && (Math.abs(nx - px) > 1e-4 || Math.abs(ny - py) > 1e-4)) {
         this.strokes.push({
-          x1Mm: px / 100,
-          y1Mm: py / 100,
-          x2Mm: nx / 100,
-          y2Mm: ny / 100,
+          x1Mm: px,
+          y1Mm: py,
+          x2Mm: nx,
+          y2Mm: ny,
           zMm: this.mechanics.currentZFixed / 100,
           penDown: this.mechanics.isPenDown && !this.isDryRunActive,
           seqId: p.seqId

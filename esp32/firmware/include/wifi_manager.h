@@ -22,6 +22,7 @@ public:
 
 private:
     void applyStoredSettings(const StoredWifiSettings& settings);
+    void startNonBlockingReconnect(const StoredWifiSettings& settings);
     bool connectStationWithTimeout(const char* ssid, const char* password, uint32_t timeoutMs);
     void startSoftAccessPoint();
     void startMdnsAdvertisement();
@@ -36,6 +37,10 @@ private:
     bool reconnectPending = false;
     uint32_t reconnectDeadlineMs = 0U;
     StoredWifiSettings pendingSettings{};
+
+    bool staConnecting = false;
+    bool staFallbackToAp = false;
+    uint32_t staConnectStartMs = 0U;
 };
 
 extern WifiManager gWifiManager;

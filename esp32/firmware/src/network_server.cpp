@@ -8,6 +8,10 @@
 #include "storage_nvs.h"
 #include "wifi_manager.h"
 #include <LittleFS.h>
+#include <WiFi.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <esp_timer.h>
 
@@ -32,13 +36,37 @@ void NetworkServer::initialize() {
 }
 
 uint16_t NetworkServer::buildFeatureFlags() const {
-    uint16_t flags = PLOTTER_FEAT_FW_BACKLASH | PLOTTER_FEAT_WIFI_PROV;
+    uint16_t flags = PLOTTER_FEAT_FW_BACKLASH |
+                     PLOTTER_FEAT_WIFI_PROV |
+                     PLOTTER_FEAT_TOFU_PAIRING |
+                     PLOTTER_FEAT_DEBUG_TELEM |
+                     PLOTTER_FEAT_CAL_PROBE;
     if (gAuthSession.isAuthRequired()) flags |= PLOTTER_FEAT_AUTH_REQUIRED;
     if (PLOTTER_ENABLE_TFT_HUD != 0) flags |= PLOTTER_FEAT_TFT_HUD;
     if (PLOTTER_ENABLE_KEYPAD != 0) flags |= PLOTTER_FEAT_KEYPAD;
     if (gOfflineGallery.isMounted()) flags |= PLOTTER_FEAT_LITTLEFS;
     if (PLOTTER_ENABLE_CHIPTUNE != 0) flags |= PLOTTER_FEAT_CHIPTUNE;
+    if (PLOTTER_ENABLE_STATUS_LED != 0) flags |= PLOTTER_FEAT_STATUS_LED;
     return flags;
+}
+
+void NetworkServer::notifyPairingReset() {
+    debugTelemEnabled.store(false, std::memory_order_release);
+    if (gMachine.systemState.load(std::memory_order_acquire) == PLOTTER_STATE_CALIBRATING) {
+        gMachine.calAbortRequested.store(true, std::memory_order_release);
+        gMachine.calActive.store(false, std::memory_order_release);
+        gMachine.calStepPending.store(false, std::memory_order_release);
+        gMachine.calStepReady.store(false, std::memory_order_release);
+    }
+    const uint32_t clientId = activeClientId.load(std::memory_order_acquire);
+    if (clientId == 0U) {
+        return;
+    }
+    AsyncWebSocketClient* client = webSocket.client(clientId);
+    if (client != nullptr && client->status() == WS_CONNECTED && gAuthSession.isAuthRequired()) {
+        const PlotterAuthChallengePayload challenge = gAuthSession.beginClientChallenge();
+        sendFrame(client, PLOTTER_MSG_AUTH_CHALLENGE, &challenge, sizeof(challenge));
+    }
 }
 
 void NetworkServer::tick() {
@@ -50,23 +78,35 @@ void NetworkServer::tick() {
 
     const uint32_t nowMs = millis();
     AsyncWebSocketClient* client = webSocket.client(clientId);
+    const uint8_t state = gMachine.systemState.load(std::memory_order_acquire);
 
     if (gAuthSession.isAuthRequired() && !gAuthSession.isClientAuthorized()) {
-        if (gAuthSession.hasChallengeTimedOut(AUTH_HANDSHAKE_TIMEOUT_MS) &&
+        if (state == PLOTTER_STATE_CALIBRATING) {
+            gMachine.activeError.store(PLOTTER_ERR_AUTH_REQUIRED, std::memory_order_release);
+            gMachine.calAbortRequested.store(true, std::memory_order_release);
+            gMachine.calActive.store(false, std::memory_order_release);
+            gMachine.calStepPending.store(false, std::memory_order_release);
+            gMachine.calStepReady.store(false, std::memory_order_release);
+        }
+        if (gAuthSession.isPaired() &&
+            gAuthSession.hasChallengeTimedOut(AUTH_HANDSHAKE_TIMEOUT_MS) &&
             client != nullptr && client->status() == WS_CONNECTED) {
             client->close();
         }
         return;
     }
 
-    const uint8_t state = gMachine.systemState.load(std::memory_order_acquire);
     const bool offlineActive = gMachine.isOfflineJobActive.load(std::memory_order_acquire);
     const uint32_t lastSeenMs = lastActivityMs.load(std::memory_order_acquire);
 
-    if (state == PLOTTER_STATE_STREAMING && !offlineActive &&
-        (nowMs - lastSeenMs) > PLOTTER_COMM_TIMEOUT_MS) {
-        gMachine.activeError.store(PLOTTER_ERR_COMM_TIMEOUT, std::memory_order_release);
-        gMachine.pauseRequested.store(true, std::memory_order_release);
+    if ((nowMs - lastSeenMs) > PLOTTER_COMM_TIMEOUT_MS) {
+        if (state == PLOTTER_STATE_STREAMING && !offlineActive) {
+            gMachine.activeError.store(PLOTTER_ERR_COMM_TIMEOUT, std::memory_order_release);
+            gMachine.pauseRequested.store(true, std::memory_order_release);
+        } else if (state == PLOTTER_STATE_CALIBRATING) {
+            gMachine.activeError.store(PLOTTER_ERR_COMM_TIMEOUT, std::memory_order_release);
+            gMachine.calAbortRequested.store(true, std::memory_order_release);
+        }
     }
 
     const bool stateChanged = (state != lastSentState);
@@ -75,6 +115,14 @@ void NetworkServer::tick() {
             sendTelemetry(client);
             lastTelemetryMs = nowMs;
             lastSentState = state;
+        }
+    }
+
+    if (debugTelemEnabled.load(std::memory_order_acquire) &&
+        (nowMs - lastDebugTelemMs) >= PLOTTER_DEBUG_TELEM_INTERVAL_MS) {
+        if (client != nullptr && client->status() == WS_CONNECTED && client->canSend()) {
+            sendDebugTelemetry(client);
+            lastDebugTelemMs = nowMs;
         }
     }
 }
@@ -106,6 +154,12 @@ void NetworkServer::handleWebSocketEvent(
     }
     const auto* info = reinterpret_cast<const AwsFrameInfo*>(arg);
     if (info->opcode != WS_BINARY && info->opcode != WS_CONTINUATION) {
+        if (rxInProgress) {
+            rxInProgress = false;
+            rxLength = 0U;
+            rxOverflowed = false;
+            sendCmdAck(client, 0U, 0U, PLOTTER_ERR_INVALID_FRAME);
+        }
         return;
     }
 
@@ -140,15 +194,19 @@ void NetworkServer::handleWebSocketEvent(
 
 void NetworkServer::onClientConnect(AsyncWebSocketClient* client) {
     const uint32_t currentId = activeClientId.load(std::memory_order_acquire);
+    const uint32_t nowMs = millis();
     if (currentId != 0U && currentId != client->id()) {
         AsyncWebSocketClient* existing = webSocket.client(currentId);
         const bool existingUnauth =
             gAuthSession.isAuthRequired() && !gAuthSession.isClientAuthorized();
+        const bool existingUnauthStale =
+            existingUnauth &&
+            ((nowMs - clientConnectedAtMs.load(std::memory_order_acquire)) > AUTH_HANDSHAKE_TIMEOUT_MS);
         const bool existingStale =
             (existing == nullptr) ||
             (existing->status() != WS_CONNECTED) ||
-            existingUnauth ||
-            ((millis() - lastActivityMs.load(std::memory_order_acquire)) > PLOTTER_COMM_TIMEOUT_MS);
+            existingUnauthStale ||
+            (!existingUnauth && (nowMs - lastActivityMs.load(std::memory_order_acquire)) > PLOTTER_COMM_TIMEOUT_MS);
 
         if (!existingStale) {
             sendCmdAck(client, 0U, 0U, PLOTTER_ERR_CLIENT_BUSY);
@@ -161,7 +219,9 @@ void NetworkServer::onClientConnect(AsyncWebSocketClient* client) {
     }
 
     activeClientId.store(client->id(), std::memory_order_release);
-    lastActivityMs.store(millis(), std::memory_order_release);
+    clientConnectedAtMs.store(nowMs, std::memory_order_release);
+    lastActivityMs.store(nowMs, std::memory_order_release);
+    debugTelemEnabled.store(false, std::memory_order_release);
     rxLength = 0U;
     rxInProgress = false;
     rxOverflowed = false;
@@ -181,6 +241,8 @@ void NetworkServer::onClientDisconnect(AsyncWebSocketClient* client) {
         return;
     }
     activeClientId.store(0U, std::memory_order_release);
+    clientConnectedAtMs.store(0U, std::memory_order_release);
+    debugTelemEnabled.store(false, std::memory_order_release);
     rxInProgress = false;
     gAuthSession.resetClientSession();
 
@@ -188,6 +250,8 @@ void NetworkServer::onClientDisconnect(AsyncWebSocketClient* client) {
     if (state == PLOTTER_STATE_STREAMING && !gMachine.isOfflineJobActive.load(std::memory_order_acquire)) {
         gMachine.activeError.store(PLOTTER_ERR_COMM_TIMEOUT, std::memory_order_release);
         gMachine.pauseRequested.store(true, std::memory_order_release);
+    } else if (state == PLOTTER_STATE_CALIBRATING) {
+        gMachine.calAbortRequested.store(true, std::memory_order_release);
     }
 }
 
@@ -208,13 +272,25 @@ void NetworkServer::processBinaryPayload(AsyncWebSocketClient* client, const uin
 }
 
 void NetworkServer::dispatchFrame(AsyncWebSocketClient* client, const PlotterFrameView& view) {
+    const bool isUnauthEstop =
+        view.msg_type == PLOTTER_MSG_SYSTEM &&
+        view.payload != nullptr &&
+        view.payload_len == sizeof(PlotterSystemPayload) &&
+        view.payload[0] == PLOTTER_SYS_EMERGENCY_STOP;
+
     const bool bypassAuth =
+        isUnauthEstop ||
         view.msg_type == PLOTTER_MSG_AUTH_HANDSHAKE ||
-        view.msg_type == PLOTTER_MSG_PING ||
-        view.msg_type == PLOTTER_MSG_CONFIG_GET;
+        view.msg_type == PLOTTER_MSG_PAIR_REQUEST ||
+        view.msg_type == PLOTTER_MSG_PING;
 
     if (!bypassAuth && !gAuthSession.isClientAuthorized()) {
-        sendCmdAck(client, 0U, view.msg_type, PLOTTER_ERR_AUTH_REQUIRED);
+        sendCmdAck(
+            client,
+            0U,
+            view.msg_type,
+            gAuthSession.isPaired() ? PLOTTER_ERR_AUTH_REQUIRED : PLOTTER_ERR_UNPAIRED
+        );
         return;
     }
 
@@ -243,6 +319,9 @@ void NetworkServer::dispatchFrame(AsyncWebSocketClient* client, const PlotterFra
         case PLOTTER_MSG_AUTH_HANDSHAKE:
             handleAuthHandshakeFrame(client, view);
             break;
+        case PLOTTER_MSG_PAIR_REQUEST:
+            handlePairRequestFrame(client, view);
+            break;
         case PLOTTER_MSG_WIFI_CONFIG:
             handleWifiConfigFrame(client, view);
             break;
@@ -254,7 +333,9 @@ void NetworkServer::dispatchFrame(AsyncWebSocketClient* client, const PlotterFra
 
 void NetworkServer::handleMotionFrame(AsyncWebSocketClient* client, const PlotterFrameView& view) {
     PlotterMotionPayload payload{};
-    if (!plotter_read_payload(&view, &payload, sizeof(payload))) {
+    if (!plotter_read_payload(&view, &payload, sizeof(payload)) ||
+        payload.cmd < PLOTTER_MOTION_LINEAR_MOVE ||
+        payload.cmd > PLOTTER_MOTION_DWELL) {
         sendCmdAck(client, 0U, PLOTTER_MSG_MOTION, PLOTTER_ERR_INVALID_FRAME);
         return;
     }
@@ -424,6 +505,82 @@ void NetworkServer::handleSystemFrame(AsyncWebSocketClient* client, const Plotte
             }
             break;
 
+        case PLOTTER_SYS_RESET_PAIRING:
+            if (state == PLOTTER_STATE_STREAMING || state == PLOTTER_STATE_HOMING) {
+                result = PLOTTER_ERR_INVALID_STATE;
+            } else {
+                if (state == PLOTTER_STATE_CALIBRATING) {
+                    gMachine.calAbortRequested.store(true, std::memory_order_release);
+                    gMachine.calActive.store(false, std::memory_order_release);
+                    gMachine.calStepPending.store(false, std::memory_order_release);
+                    gMachine.calStepReady.store(false, std::memory_order_release);
+                }
+                gAuthSession.resetPairing();
+                debugTelemEnabled.store(false, std::memory_order_release);
+                sendCmdAck(client, 0U, PLOTTER_MSG_SYSTEM, PLOTTER_ERR_NONE);
+                if (gAuthSession.isAuthRequired()) {
+                    const PlotterAuthChallengePayload challenge = gAuthSession.beginClientChallenge();
+                    sendFrame(client, PLOTTER_MSG_AUTH_CHALLENGE, &challenge, sizeof(challenge));
+                }
+                return;
+            }
+            break;
+
+        case PLOTTER_SYS_SET_DEBUG_TELEM:
+            if (payload.param == 0U) {
+                debugTelemEnabled.store(false, std::memory_order_release);
+            } else if (payload.param == 1U) {
+                debugTelemEnabled.store(true, std::memory_order_release);
+                lastDebugTelemMs = 0U;
+            } else if (payload.param == 2U) {
+                sendCmdAck(client, 0U, PLOTTER_MSG_SYSTEM, PLOTTER_ERR_NONE);
+                sendDebugTelemetry(client);
+                return;
+            } else {
+                result = PLOTTER_ERR_INVALID_FRAME;
+            }
+            break;
+
+        case PLOTTER_SYS_CAL_BEGIN:
+            if (state != PLOTTER_STATE_IDLE) {
+                result = PLOTTER_ERR_INVALID_STATE;
+            } else if (payload.param > PLOTTER_CAL_PROBE_MANUAL) {
+                result = PLOTTER_ERR_INVALID_FRAME;
+            } else {
+                gMachine.calMode.store(payload.param, std::memory_order_release);
+                gMachine.calStepSeq.store(0U, std::memory_order_release);
+                gMachine.calStepPending.store(false, std::memory_order_release);
+                gMachine.calStepReady.store(false, std::memory_order_release);
+                gMachine.calAbortRequested.store(false, std::memory_order_release);
+                gMachine.calActive.store(true, std::memory_order_release);
+                gMachine.activeError.store(PLOTTER_ERR_NONE, std::memory_order_release);
+                gMachine.systemState.store(PLOTTER_STATE_CALIBRATING, std::memory_order_release);
+            }
+            break;
+
+        case PLOTTER_SYS_CAL_ABORT:
+            if (state != PLOTTER_STATE_CALIBRATING) {
+                result = PLOTTER_ERR_INVALID_STATE;
+            } else {
+                gMachine.calAbortRequested.store(true, std::memory_order_release);
+                gMachine.calActive.store(false, std::memory_order_release);
+                gMachine.calStepReady.store(false, std::memory_order_release);
+            }
+            break;
+
+        case PLOTTER_SYS_CAL_STEP_DONE:
+            if (state != PLOTTER_STATE_CALIBRATING) {
+                result = PLOTTER_ERR_INVALID_STATE;
+            } else if (payload.param == 0U) {
+                gMachine.calStepReady.store(false, std::memory_order_release);
+                gMachine.calStepPending.store(true, std::memory_order_release);
+            } else if (payload.param == 1U) {
+                gMachine.calStepPending.store(false, std::memory_order_release);
+            } else {
+                result = PLOTTER_ERR_INVALID_FRAME;
+            }
+            break;
+
         default:
             result = PLOTTER_ERR_UNSUPPORTED_MSG;
             break;
@@ -452,6 +609,7 @@ void NetworkServer::handleConfigSetFrame(AsyncWebSocketClient* client, const Plo
         gStorageNvs.saveMachineConfig(sanitized);
     }
     sendCmdAck(client, 0U, PLOTTER_MSG_CONFIG_SET, PLOTTER_ERR_NONE);
+    sendConfigReport(client);
 }
 
 void NetworkServer::handlePingFrame(AsyncWebSocketClient* client, const PlotterFrameView& view) {
@@ -481,6 +639,21 @@ void NetworkServer::handleAuthHandshakeFrame(AsyncWebSocketClient* client, const
         sendTelemetry(client);
     } else if (result.status == PLOTTER_AUTH_EXPIRED) {
         client->close();
+    }
+}
+
+void NetworkServer::handlePairRequestFrame(AsyncWebSocketClient* client, const PlotterFrameView& view) {
+    PlotterPairRequestPayload req{};
+    if (!plotter_read_payload(&view, &req, sizeof(req))) {
+        sendCmdAck(client, 0U, PLOTTER_MSG_PAIR_REQUEST, PLOTTER_ERR_INVALID_FRAME);
+        return;
+    }
+    const PlotterPairResultPayload result = gAuthSession.performTofuPairing(req);
+    sendFrame(client, PLOTTER_MSG_PAIR_RESULT, &result, sizeof(result));
+    if (result.status == PLOTTER_PAIR_OK) {
+        lastActivityMs.store(millis(), std::memory_order_release);
+        sendConfigReport(client);
+        sendTelemetry(client);
     }
 }
 
@@ -543,6 +716,23 @@ void NetworkServer::sendTelemetry(AsyncWebSocketClient* client) {
     sendFrame(client, PLOTTER_MSG_TELEMETRY, &telemetry, sizeof(telemetry));
 }
 
+void NetworkServer::sendDebugTelemetry(AsyncWebSocketClient* client) {
+    const PlotterConfigPayload cfg = gMachine.copyConfig();
+    const uint8_t px = gStepperDriver.coilPatternNibble(PLOTTER_AXIS_X, cfg.axis_invert_mask);
+    const uint8_t py = gStepperDriver.coilPatternNibble(PLOTTER_AXIS_Y, cfg.axis_invert_mask);
+    const uint8_t pz = gStepperDriver.coilPatternNibble(PLOTTER_AXIS_Z, cfg.axis_invert_mask);
+    const int8_t rssi = (WiFi.status() == WL_CONNECTED)
+        ? static_cast<int8_t>(std::clamp<int32_t>(WiFi.RSSI(), -127, 0))
+        : 0;
+    const float rawTemp = temperatureRead();
+    const int16_t tempX10 = std::isfinite(rawTemp)
+        ? static_cast<int16_t>(std::lround(std::clamp(rawTemp, -40.0f, 125.0f) * 10.0f))
+        : static_cast<int16_t>(0);
+    const PlotterDebugTelemPayload dbg =
+        gMachine.buildDebugTelemetry(ESP.getFreeHeap(), tempX10, rssi, px, py, pz);
+    sendFrame(client, PLOTTER_MSG_DEBUG_TELEM, &dbg, sizeof(dbg));
+}
+
 void NetworkServer::sendConfigReport(AsyncWebSocketClient* client) {
     const PlotterConfigReportPayload report = gMachine.buildConfigReport(buildFeatureFlags());
     sendFrame(client, PLOTTER_MSG_CONFIG_REPORT, &report, sizeof(report));
@@ -565,6 +755,15 @@ void NetworkServer::configureHttpRoutes() {
         handleApiFilesRun(request);
     });
     httpServer.on(
+        "/api/files/meta",
+        HTTP_POST,
+        [this](AsyncWebServerRequest* request) { handleApiMetaUploadComplete(request); },
+        nullptr,
+        [this](AsyncWebServerRequest* request, uint8_t* data, size_t len, size_t index, size_t total) {
+            handleApiMetaUploadBody(request, data, len, index, total);
+        }
+    );
+    httpServer.on(
         "/api/files",
         HTTP_POST,
         [this](AsyncWebServerRequest* request) { handleApiFileUploadComplete(request); },
@@ -575,7 +774,7 @@ void NetworkServer::configureHttpRoutes() {
     );
 }
 
-bool NetworkServer::isHttpAuthorized(AsyncWebServerRequest* request) const {
+bool NetworkServer::isHttpAuthorized(AsyncWebServerRequest* request) {
     if (!gAuthSession.isAuthRequired()) {
         return true;
     }
@@ -586,16 +785,21 @@ bool NetworkServer::isHttpAuthorized(AsyncWebServerRequest* request) const {
 }
 
 void NetworkServer::handleApiInfo(AsyncWebServerRequest* request) {
+    const bool authReq = gAuthSession.isAuthRequired();
+    const bool full = !authReq || (request->hasHeader("X-Plotter-Auth") && isHttpAuthorized(request));
     String json = "{";
     json += "\"name\":\"" + String(DEVICE_MDNS_HOSTNAME) + "\",";
-    json += "\"fw_version\":" + String(FIRMWARE_VERSION_CODE) + ",";
     json += "\"protocol_version\":" + String(PLOTTER_PROTOCOL_VERSION) + ",";
-    json += "\"boot_id\":" + String(gMachine.bootId) + ",";
-    json += "\"auth_required\":" + String(gAuthSession.isAuthRequired() ? "true" : "false") + ",";
-    json += "\"wifi_mode\":" + String(gWifiManager.activeModeCode()) + ",";
-    json += "\"ip\":\"" + gWifiManager.activeIpString() + "\",";
-    json += "\"free_heap\":" + String(ESP.getFreeHeap()) + ",";
-    json += "\"fs_free_bytes\":" + String(gOfflineGallery.freeBytes());
+    json += "\"auth_required\":" + String(authReq ? "true" : "false") + ",";
+    json += "\"paired\":" + String(gAuthSession.isPaired() ? "true" : "false");
+    if (full) {
+        json += ",\"fw_version\":" + String(FIRMWARE_VERSION_CODE);
+        json += ",\"boot_id\":" + String(gMachine.bootId);
+        json += ",\"wifi_mode\":" + String(gWifiManager.activeModeCode());
+        json += ",\"ip\":\"" + gWifiManager.activeIpString() + "\"";
+        json += ",\"free_heap\":" + String(ESP.getFreeHeap());
+        json += ",\"fs_free_bytes\":" + String(gOfflineGallery.freeBytes());
+    }
     json += "}";
     request->send(200, "application/json", json);
 }
@@ -609,8 +813,24 @@ void NetworkServer::handleApiGoto(AsyncWebServerRequest* request) {
         request->send(400, "application/json", "{\"error\":\"missing_xy\"}");
         return;
     }
-    const float xMm = request->getParam("x")->value().toFloat();
-    const float yMm = request->getParam("y")->value().toFloat();
+    const String xStr = request->getParam("x")->value();
+    const String yStr = request->getParam("y")->value();
+    char* xEnd = nullptr;
+    char* yEnd = nullptr;
+    const float xMm = std::strtof(xStr.c_str(), &xEnd);
+    const float yMm = std::strtof(yStr.c_str(), &yEnd);
+    if (xEnd == xStr.c_str() || *xEnd != '\0' ||
+        yEnd == yStr.c_str() || *yEnd != '\0' ||
+        !std::isfinite(xMm) || !std::isfinite(yMm)) {
+        request->send(400, "application/json", "{\"error\":\"invalid_xy\"}");
+        return;
+    }
+    const PlotterConfigPayload cfg = gMachine.copyConfig();
+    if (xMm < 0.0f || xMm > cfg.max_travel_x / 100.0f ||
+        yMm < 0.0f || yMm > cfg.max_travel_y / 100.0f) {
+        request->send(400, "application/json", "{\"error\":\"out_of_bounds\"}");
+        return;
+    }
     if (!gMotionEngine.requestSafeMoveToMm(xMm, yMm)) {
         request->send(409, "application/json", "{\"error\":\"busy_or_invalid_state\"}");
         return;
@@ -623,7 +843,8 @@ void NetworkServer::handleApiFilesList(AsyncWebServerRequest* request) {
         request->send(401, "application/json", "{\"error\":\"unauthorized\"}");
         return;
     }
-    request->send(200, "application/json", gOfflineGallery.buildFileListJson());
+    const bool includeMeta = request->hasParam("meta") && request->getParam("meta")->value() == "1";
+    request->send(200, "application/json", gOfflineGallery.buildFileListJson(includeMeta));
 }
 
 void NetworkServer::handleApiFilesDelete(AsyncWebServerRequest* request) {
@@ -660,6 +881,77 @@ void NetworkServer::handleApiFilesRun(AsyncWebServerRequest* request) {
     request->send(200, "application/json", "{\"ok\":true}");
 }
 
+void NetworkServer::handleApiMetaUploadBody(
+    AsyncWebServerRequest* request,
+    uint8_t* data,
+    size_t len,
+    size_t index,
+    size_t total
+) {
+    const uint32_t nowMs = millis();
+    if (index == 0U) {
+        if (metaUploadOwner != nullptr && metaUploadOwner != request && (nowMs - metaUploadLastChunkMs) <= UPLOAD_STALE_TIMEOUT_MS) {
+            return;
+        }
+        metaUploadOwner = request;
+        metaUploadLastChunkMs = nowMs;
+        metaUploadLen = 0U;
+        metaUploadFailed =
+            !isHttpAuthorized(request) ||
+            !gOfflineGallery.isMounted() ||
+            !request->hasParam("name") ||
+            total == 0U ||
+            total > PLOTTER_FILE_META_MAX_BYTES;
+        request->onDisconnect([this, request]() {
+            if (metaUploadOwner == request) {
+                metaUploadOwner = nullptr;
+                metaUploadLen = 0U;
+                metaUploadFailed = false;
+            }
+        });
+    }
+    if (metaUploadOwner != request || metaUploadFailed) {
+        return;
+    }
+    if ((metaUploadLen + len) > PLOTTER_FILE_META_MAX_BYTES) {
+        metaUploadFailed = true;
+        return;
+    }
+    metaUploadLastChunkMs = nowMs;
+    if (len > 0U) {
+        std::memcpy(metaUploadBuf + metaUploadLen, data, len);
+        metaUploadLen += len;
+    }
+}
+
+void NetworkServer::handleApiMetaUploadComplete(AsyncWebServerRequest* request) {
+    if (!isHttpAuthorized(request)) {
+        request->send(401, "application/json", "{\"error\":\"unauthorized\"}");
+        return;
+    }
+    if (metaUploadOwner != request) {
+        request->send(409, "application/json", "{\"error\":\"upload_busy_or_empty\"}");
+        return;
+    }
+    const bool ok =
+        !metaUploadFailed &&
+        metaUploadLen > 0U &&
+        request->hasParam("name") &&
+        gOfflineGallery.saveMetaJson(
+            request->getParam("name")->value().c_str(),
+            metaUploadBuf,
+            metaUploadLen
+        );
+    metaUploadOwner = nullptr;
+    metaUploadLen = 0U;
+    metaUploadFailed = false;
+    if (!ok) {
+        request->send(400, "application/json", "{\"error\":\"invalid_meta\"}");
+        return;
+    }
+    request->send(200, "application/json", "{\"ok\":true}");
+}
+
 void NetworkServer::handleApiFileUploadBody(
     AsyncWebServerRequest* request,
     uint8_t* data,
@@ -676,7 +968,10 @@ void NetworkServer::handleApiFileUploadBody(
             }
             if (uploadFile) {
                 uploadFile.close();
-                LittleFS.remove(uploadPath);
+                if (gOfflineGallery.lockFileAccess(20U)) {
+                    LittleFS.remove(OfflineGallery::TEMP_UPLOAD_PATH);
+                    gOfflineGallery.unlockFileAccess();
+                }
             }
             uploadActive = false;
             uploadOwner = nullptr;
@@ -685,39 +980,67 @@ void NetworkServer::handleApiFileUploadBody(
         uploadOwner = request;
         uploadLastChunkMs = nowMs;
         uploadFailed = false;
+        uploadErrorCode = 400U;
         uploadActive = false;
         uploadPath = "";
+        pltValidator.reset();
 
         request->onDisconnect([this, request]() {
             if (uploadOwner == request) {
                 if (uploadActive && uploadFile) {
                     uploadFile.close();
-                    LittleFS.remove(uploadPath);
+                    if (gOfflineGallery.lockFileAccess(20U)) {
+                        LittleFS.remove(OfflineGallery::TEMP_UPLOAD_PATH);
+                        gOfflineGallery.unlockFileAccess();
+                    }
                 }
                 uploadActive = false;
                 uploadOwner = nullptr;
             }
         });
 
-        if (!isHttpAuthorized(request) ||
-            !gOfflineGallery.isMounted() ||
-            gMachine.systemState.load(std::memory_order_acquire) != PLOTTER_STATE_IDLE ||
-            !request->hasParam("name") ||
-            total < sizeof(PlotterFileHeader) ||
-            total > gOfflineGallery.freeBytes()) {
+        if (!isHttpAuthorized(request)) {
             uploadFailed = true;
+            uploadErrorCode = 401U;
+            return;
+        }
+        if (!gOfflineGallery.isMounted() ||
+            gMachine.systemState.load(std::memory_order_acquire) != PLOTTER_STATE_IDLE) {
+            uploadFailed = true;
+            uploadErrorCode = 409U;
+            return;
+        }
+        if (!request->hasParam("name") || total < sizeof(PlotterFileHeader)) {
+            uploadFailed = true;
+            uploadErrorCode = 400U;
             return;
         }
 
         const String name = request->getParam("name")->value();
         if (!gOfflineGallery.resolveSafeFilePath(name.c_str(), uploadPath)) {
             uploadFailed = true;
+            uploadErrorCode = 400U;
             return;
         }
 
-        uploadFile = LittleFS.open(uploadPath, "w");
+        // LittleFS keeps TEMP_UPLOAD_PATH alongside any existing file until atomic rename.
+        if (total > static_cast<size_t>(gOfflineGallery.freeBytes())) {
+            uploadFailed = true;
+            uploadErrorCode = 413U;
+            return;
+        }
+
+        if (!gOfflineGallery.lockFileAccess(50U)) {
+            uploadFailed = true;
+            uploadErrorCode = 409U;
+            return;
+        }
+        LittleFS.remove(OfflineGallery::TEMP_UPLOAD_PATH);
+        uploadFile = LittleFS.open(OfflineGallery::TEMP_UPLOAD_PATH, "w");
+        gOfflineGallery.unlockFileAccess();
         if (!uploadFile) {
             uploadFailed = true;
+            uploadErrorCode = 500U;
             return;
         }
         uploadActive = true;
@@ -728,54 +1051,85 @@ void NetworkServer::handleApiFileUploadBody(
     }
 
     uploadLastChunkMs = nowMs;
-    if (len > 0U && uploadFile.write(data, len) != len) {
-        uploadFile.close();
-        LittleFS.remove(uploadPath);
-        uploadActive = false;
-        uploadFailed = true;
-        return;
+    if (len > 0U) {
+        if (!pltValidator.feed(data, len)) {
+            uploadFile.close();
+            if (gOfflineGallery.lockFileAccess(20U)) {
+                LittleFS.remove(OfflineGallery::TEMP_UPLOAD_PATH);
+                gOfflineGallery.unlockFileAccess();
+            }
+            uploadActive = false;
+            uploadFailed = true;
+            uploadErrorCode = 400U;
+            return;
+        }
+        if (uploadFile.write(data, len) != len) {
+            uploadFile.close();
+            if (gOfflineGallery.lockFileAccess(20U)) {
+                LittleFS.remove(OfflineGallery::TEMP_UPLOAD_PATH);
+                gOfflineGallery.unlockFileAccess();
+            }
+            uploadActive = false;
+            uploadFailed = true;
+            uploadErrorCode = 413U;
+            return;
+        }
     }
 
     if ((index + len) >= total) {
         uploadFile.close();
         uploadActive = false;
 
-        File verifyFile = LittleFS.open(uploadPath, "r");
-        PlotterFileHeader header{};
-        const bool headerOk =
-            verifyFile &&
-            verifyFile.read(reinterpret_cast<uint8_t*>(&header), sizeof(header)) == sizeof(header) &&
-            header.magic[0] == 'P' && header.magic[1] == 'L' &&
-            header.magic[2] == 'T' && header.magic[3] == '1' &&
-            header.protocol_version == PLOTTER_PROTOCOL_VERSION;
-        if (verifyFile) {
-            verifyFile.close();
-        }
-        if (!headerOk) {
-            LittleFS.remove(uploadPath);
+        if (!pltValidator.finish()) {
+            if (gOfflineGallery.lockFileAccess(50U)) {
+                LittleFS.remove(OfflineGallery::TEMP_UPLOAD_PATH);
+                gOfflineGallery.unlockFileAccess();
+            }
             uploadFailed = true;
+            uploadErrorCode = 400U;
+            return;
         }
+        if (!gOfflineGallery.lockFileAccess(100U)) {
+            uploadFailed = true;
+            uploadErrorCode = 409U;
+            return;
+        }
+        bool renamed = LittleFS.rename(OfflineGallery::TEMP_UPLOAD_PATH, uploadPath);
+        if (!renamed) {
+            LittleFS.remove(uploadPath);
+            renamed = LittleFS.rename(OfflineGallery::TEMP_UPLOAD_PATH, uploadPath);
+        }
+        if (!renamed) {
+            LittleFS.remove(OfflineGallery::TEMP_UPLOAD_PATH);
+            uploadFailed = true;
+            uploadErrorCode = 500U;
+        }
+        gOfflineGallery.unlockFileAccess();
     }
 }
 
 void NetworkServer::handleApiFileUploadComplete(AsyncWebServerRequest* request) {
-    if (!isHttpAuthorized(request)) {
-        request->send(401, "application/json", "{\"error\":\"unauthorized\"}");
-        return;
-    }
     if (uploadOwner != request) {
+        if (!isHttpAuthorized(request)) {
+            request->send(401, "application/json", "{\"error\":\"unauthorized\"}");
+            return;
+        }
         request->send(409, "application/json", "{\"error\":\"upload_busy_or_empty\"}");
         return;
     }
     const bool failed = uploadFailed || uploadActive;
+    const uint16_t code = uploadErrorCode;
     if (uploadActive && uploadFile) {
         uploadFile.close();
-        LittleFS.remove(uploadPath);
+        if (gOfflineGallery.lockFileAccess(20U)) {
+            LittleFS.remove(OfflineGallery::TEMP_UPLOAD_PATH);
+            gOfflineGallery.unlockFileAccess();
+        }
         uploadActive = false;
     }
     uploadOwner = nullptr;
     if (failed) {
-        request->send(400, "application/json", "{\"error\":\"invalid_upload\"}");
+        request->send(code, "application/json", (code == 401U) ? "{\"error\":\"unauthorized\"}" : "{\"error\":\"invalid_upload\"}");
         return;
     }
     request->send(200, "application/json", "{\"ok\":true}");

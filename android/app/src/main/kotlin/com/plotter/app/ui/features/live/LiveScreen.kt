@@ -39,19 +39,15 @@ import com.plotter.transport.StreamPhase
 import org.koin.androidx.compose.koinViewModel
 import kotlin.math.roundToInt
 
-private val JogSteps = listOf(1 to "1", 10 to "10", 65 to "1mm", 326 to "5mm")
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LiveRouteScreen(
-    modifier: Modifier = Modifier,
-    viewModel: LiveViewModel = koinViewModel()
-) {
+fun LiveRouteScreen(modifier: Modifier = Modifier, viewModel: LiveViewModel = koinViewModel()) {
     val c = AtelierTheme.colors
     val state by viewModel.state.collectAsStateWithLifecycle()
     val toolheadState = viewModel.toolhead.collectAsStateWithLifecycle()
     val inkState = viewModel.inkStrokes.collectAsStateWithLifecycle()
     val idle = state.connected && state.systemState == SystemState.IDLE
+    val jogSteps = listOf(1 to "1", 10 to "10", state.stepsPerMmX.roundToInt().coerceAtLeast(1) to "1mm", (state.stepsPerMmX * 5f).roundToInt().coerceAtLeast(1) to "5mm")
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -61,27 +57,18 @@ fun LiveRouteScreen(
         item(key = "twin") {
             PanelCard(title = "Live Digital Twin") {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = state.showPlanned, onClick = { viewModel.onAction(LiveAction.SetShowPlanned(!state.showPlanned)) }, label = { Text("Planned") })
-                    FilterChip(selected = state.showTravel, onClick = { viewModel.onAction(LiveAction.SetShowTravel(!state.showTravel)) }, label = { Text("Travel") })
-                    GlassOutlinedButton(label = "Clear", onClick = { viewModel.onAction(LiveAction.ClearInk) })
+                    FilterChip(state.showPlanned, { viewModel.onAction(LiveAction.SetShowPlanned(!state.showPlanned)) }, { Text("Planned") })
+                    FilterChip(state.showTravel, { viewModel.onAction(LiveAction.SetShowTravel(!state.showTravel)) }, { Text("Travel") })
+                    GlassOutlinedButton("Clear", { viewModel.onAction(LiveAction.ClearInk) })
                 }
-                DigitalTwinCanvas(
-                    bedMaxXMm = state.bedMaxXMm,
-                    bedMaxYMm = state.bedMaxYMm,
-                    plannedDocument = state.plannedDocument,
-                    showPlannedOverlay = state.showPlanned,
-                    showTravelLines = state.showTravel,
-                    toolheadProvider = { toolheadState.value },
-                    inkStrokesProvider = { inkState.value }
-                )
-                Text("Pinch to zoom · 1-finger pan when zoomed · Double-tap to reset fit", style = MaterialTheme.typography.labelSmall, color = c.inkSecondary)
+                DigitalTwinCanvas(state.bedMaxXMm, state.bedMaxYMm, state.plannedDocument, state.showPlanned, state.showTravel, { toolheadState.value }, { inkState.value })
+                Text("Pinch to zoom · 1-finger pan · Double-tap reset fit", style = MaterialTheme.typography.labelSmall, color = c.inkSecondary)
                 StreamBanner(state.streamPhase)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (state.systemState == SystemState.STREAMING) {
-                        BrassPrimaryButton(label = "Pause", onClick = { viewModel.onAction(LiveAction.Pause) }, modifier = Modifier.weight(1f))
-                    } else if (state.systemState == SystemState.HOLD_PAUSED) {
-                        BrassPrimaryButton(label = "Resume", onClick = { viewModel.onAction(LiveAction.Resume) }, modifier = Modifier.weight(1f))
-                        GlassOutlinedButton(label = "Abort", onClick = { viewModel.onAction(LiveAction.Abort) }, modifier = Modifier.weight(1f))
+                    if (state.systemState == SystemState.STREAMING) BrassPrimaryButton("Pause", { viewModel.onAction(LiveAction.Pause) }, modifier = Modifier.weight(1f))
+                    else if (state.systemState == SystemState.HOLD_PAUSED) {
+                        BrassPrimaryButton("Resume", { viewModel.onAction(LiveAction.Resume) }, modifier = Modifier.weight(1f))
+                        GlassOutlinedButton("Abort", { viewModel.onAction(LiveAction.Abort) }, modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -89,45 +76,41 @@ fun LiveRouteScreen(
         item(key = "jog") {
             PanelCard(title = "Jog & Pen Control") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for ((steps, label) in JogSteps) {
-                        FilterChip(selected = state.jogStepSize == steps, onClick = { viewModel.onAction(LiveAction.SetJogStepSize(steps)) }, label = { Text(label) })
-                    }
+                    for ((steps, label) in jogSteps) FilterChip(state.jogStepSize == steps, { viewModel.onAction(LiveAction.SetJogStepSize(steps)) }, { Text(label) })
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Delay: ${state.jogDelayUs} us", style = MaterialTheme.typography.labelMedium.merge(AtelierTheme.monoTabular), color = c.inkPrimary)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Bypass Limits", style = MaterialTheme.typography.labelSmall, color = c.inkSecondary)
-                        Switch(checked = state.bypassSoftLimits, onCheckedChange = { viewModel.onAction(LiveAction.SetBypassLimits(it)) }, colors = SwitchDefaults.colors(checkedThumbColor = c.onAccentPrimary, checkedTrackColor = c.accentPrimary, uncheckedTrackColor = c.wellFill, uncheckedBorderColor = c.glassBorderMid), modifier = Modifier.semantics { contentDescription = "Bypass Limits" })
+                    if (state.developerMode) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Bypass Limits", style = MaterialTheme.typography.labelSmall, color = c.copper)
+                            Switch(state.bypassSoftLimits, { viewModel.onAction(LiveAction.SetBypassLimits(it)) }, colors = SwitchDefaults.colors(checkedThumbColor = c.onAccentPrimary, checkedTrackColor = c.copper, uncheckedTrackColor = c.wellFill, uncheckedBorderColor = c.glassBorderMid), modifier = Modifier.semantics { contentDescription = "Bypass Limits" })
+                        }
                     }
                 }
-                Slider(
-                    value = state.jogDelayUs.toFloat(),
-                    onValueChange = { viewModel.onAction(LiveAction.SetJogDelayUs(it.roundToInt())) },
-                    valueRange = ProtocolContract.MIN_STEP_DELAY_US.toFloat()..4000f
-                )
+                Slider(state.jogDelayUs.toFloat(), { viewModel.onAction(LiveAction.SetJogDelayUs(it.roundToInt())) }, valueRange = ProtocolContract.MIN_STEP_DELAY_US.toFloat()..4000f)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(2f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Button(onClick = { viewModel.onAction(LiveAction.Jog(PlotterAxis.Y, 1)) }, enabled = idle) { Text("+Y") }
+                        Button({ viewModel.onAction(LiveAction.Jog(PlotterAxis.Y, 1)) }, enabled = idle) { Text("+Y") }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Button(onClick = { viewModel.onAction(LiveAction.Jog(PlotterAxis.X, -1)) }, enabled = idle) { Text("-X") }
-                            OutlinedButton(onClick = { viewModel.onAction(LiveAction.Home(false)) }, enabled = idle) { Text("0,0") }
-                            Button(onClick = { viewModel.onAction(LiveAction.Jog(PlotterAxis.X, 1)) }, enabled = idle) { Text("+X") }
+                            Button({ viewModel.onAction(LiveAction.Jog(PlotterAxis.X, -1)) }, enabled = idle) { Text("-X") }
+                            OutlinedButton({ viewModel.onAction(LiveAction.Home(false)) }, enabled = idle) { Text("0,0") }
+                            Button({ viewModel.onAction(LiveAction.Jog(PlotterAxis.X, 1)) }, enabled = idle) { Text("+X") }
                         }
-                        Button(onClick = { viewModel.onAction(LiveAction.Jog(PlotterAxis.Y, -1)) }, enabled = idle) { Text("-Y") }
+                        Button({ viewModel.onAction(LiveAction.Jog(PlotterAxis.Y, -1)) }, enabled = idle) { Text("-Y") }
                     }
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Button(onClick = { viewModel.onAction(LiveAction.Jog(PlotterAxis.Z, 1)) }, enabled = idle, modifier = Modifier.fillMaxWidth()) { Text("+Z") }
-                        OutlinedButton(onClick = { viewModel.onAction(LiveAction.PenUp) }, enabled = idle, modifier = Modifier.fillMaxWidth()) { Text("UP") }
-                        OutlinedButton(onClick = { viewModel.onAction(LiveAction.PenDown) }, enabled = idle, modifier = Modifier.fillMaxWidth()) { Text("DN") }
-                        Button(onClick = { viewModel.onAction(LiveAction.Jog(PlotterAxis.Z, -1)) }, enabled = idle, modifier = Modifier.fillMaxWidth()) { Text("-Z") }
+                        Button({ viewModel.onAction(LiveAction.Jog(PlotterAxis.Z, 1)) }, enabled = idle, modifier = Modifier.fillMaxWidth()) { Text("+Z") }
+                        OutlinedButton({ viewModel.onAction(LiveAction.PenUp) }, enabled = idle, modifier = Modifier.fillMaxWidth()) { Text("UP") }
+                        OutlinedButton({ viewModel.onAction(LiveAction.PenDown) }, enabled = idle, modifier = Modifier.fillMaxWidth()) { Text("DN") }
+                        Button({ viewModel.onAction(LiveAction.Jog(PlotterAxis.Z, -1)) }, enabled = idle, modifier = Modifier.fillMaxWidth()) { Text("-Z") }
                     }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    GlassOutlinedButton(label = "Zero XY", onClick = { viewModel.onAction(LiveAction.SetZero(ZeroMask.XY)) }, enabled = idle)
-                    GlassOutlinedButton(label = "Zero ALL", onClick = { viewModel.onAction(LiveAction.SetZero(ZeroMask.ALL)) }, enabled = idle)
-                    GlassOutlinedButton(label = "Home XYZ", onClick = { viewModel.onAction(LiveAction.Home(true)) }, enabled = idle)
-                    GlassOutlinedButton(label = "Coils OFF", onClick = { viewModel.onAction(LiveAction.Deenergize) }, enabled = state.connected)
-                    GlassOutlinedButton(label = "Jingle", onClick = { viewModel.onAction(LiveAction.PlayJingle(1)) }, enabled = idle)
+                    GlassOutlinedButton("Zero XY", { viewModel.onAction(LiveAction.SetZero(ZeroMask.XY)) }, enabled = idle)
+                    GlassOutlinedButton("Zero ALL", { viewModel.onAction(LiveAction.SetZero(ZeroMask.ALL)) }, enabled = idle)
+                    GlassOutlinedButton("Home XYZ", { viewModel.onAction(LiveAction.Home(true)) }, enabled = idle)
+                    GlassOutlinedButton("Coils OFF", { viewModel.onAction(LiveAction.Deenergize) }, enabled = state.connected)
+                    GlassOutlinedButton("Jingle", { viewModel.onAction(LiveAction.PlayJingle(1)) }, enabled = idle)
                 }
                 state.banner?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.accentPrimary) }
             }

@@ -5,8 +5,8 @@ import type { PlotterFrame, PltFile, PltFileHeader } from './types.ts';
 const MAGIC = new Uint8Array([0x50, 0x4c, 0x54, 0x31]);
 
 export function isValidPltFilename(name: string): boolean {
-  if (name.length < 5 || name.length > 48) return false;
-  if (!name.endsWith('.plt') || name.includes('..')) return false;
+  if (name.length < 5 || name.length > 30) return false;
+  if (name.startsWith('_') || !name.endsWith('.plt') || name.includes('..')) return false;
   return /^[A-Za-z0-9_.-]+$/.test(name);
 }
 
