@@ -148,4 +148,10 @@ class LuminanceImage(
 
 interface ImageVectorPlugin : VectorGeneratorPlugin {
     fun generate(bed: BedBounds, image: LuminanceImage, params: ParamValues = ParamValues()): VectorDocument
+    fun generate(
+        bed: BedBounds,
+        image: LuminanceImage,
+        params: ParamValues,
+        isCancelled: () -> Boolean
+    ): VectorDocument = if (isCancelled()) VectorDocument("${id}_cancelled", emptyList(), bed) else generate(bed, image, params)
 }

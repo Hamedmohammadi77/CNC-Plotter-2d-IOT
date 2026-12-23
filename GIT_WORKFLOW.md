@@ -10,7 +10,7 @@ Quick reference for **Amir-Hossein** (`android/`) and **Hamed** (`esp32/`) to wo
 | :--- | :--- | :--- |
 | `android/` | Amir-Hossein (`@amir-hossein-khodaei`) | Branch as `android/<short-topic>` |
 | `esp32/` | Hamed (`@Hamedmohammadi77`) | Branch as `esp32/<short-topic>` |
-| `api/` | **Shared (FROZEN v1.1)** | Never edit without both sides agreeing first |
+| `api/` | **Shared (PROTOCOL v2)** | Update `api/`, `esp32/`, `android/`, and `simulator/` in lockstep after both sides agree |
 
 1. **Never push directly to `main`** -- always work on a feature branch and merge via Pull Request.
 2. **Stay inside your folder** (`android/` or `esp32/`) so you never collide on files.

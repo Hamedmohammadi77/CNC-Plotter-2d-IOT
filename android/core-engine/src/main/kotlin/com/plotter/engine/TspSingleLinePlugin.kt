@@ -1,6 +1,6 @@
 package com.plotter.engine
 
-import kotlin.math.hypot
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
@@ -40,7 +40,15 @@ object TspSingleLinePlugin : ImageVectorPlugin {
         bed: BedBounds,
         image: LuminanceImage,
         params: ParamValues
+    ): VectorDocument = generate(bed, image, params) { false }
+
+    override fun generate(
+        bed: BedBounds,
+        image: LuminanceImage,
+        params: ParamValues,
+        isCancelled: () -> Boolean
     ): VectorDocument {
+        if (isCancelled()) return VectorDocument("tsp_cancelled", emptyList(), bed)
         val targetPoints = params.int(pointCountParam).coerceIn(30, HARD_MAX_POINTS)
         val maxIters = params.int(twoOptItersParam).coerceIn(0, 40)
         val gamma = params.float(contrastPowerParam)
@@ -59,12 +67,13 @@ object TspSingleLinePlugin : ImageVectorPlugin {
         val rng = Random(seed)
         val sampled = ArrayList<Point2D>(targetPoints)
         // Minimum spacing relaxes if target density is high (tuned gently for 0.7 mm nib)
-        val minSpacing = (0.72f * kotlin.math.sqrt((usableW * usableH) / (targetPoints * 4.5f))).coerceIn(0.45f, 1.8f)
+        val minSpacing = (0.72f * sqrt((usableW * usableH) / (targetPoints * 4.5f))).coerceIn(0.45f, 1.8f)
         val minSpacingSq = minSpacing * minSpacing
         val maxAttempts = targetPoints * 28
 
         var attempts = 0
         while (sampled.size < targetPoints && attempts < maxAttempts) {
+            if ((attempts and 255) == 0 && isCancelled()) return VectorDocument("tsp_cancelled", emptyList(), bed)
             attempts++
             val u = rng.nextFloat()
             val v = rng.nextFloat()
@@ -106,6 +115,7 @@ object TspSingleLinePlugin : ImageVectorPlugin {
         tour.add(sampled[0])
 
         for (step in 1 until n) {
+            if ((step and 31) == 0 && isCancelled()) return VectorDocument("tsp_cancelled", emptyList(), bed)
             val curPt = sampled[current]
             var bestIdx = -1
             var bestDistSq = Float.POSITIVE_INFINITY
@@ -136,19 +146,24 @@ object TspSingleLinePlugin : ImageVectorPlugin {
             improved = false
             iter++
             for (i in 0 until m - 2) {
+                if ((i and 15) == 0 && isCancelled()) return VectorDocument("tsp_cancelled", emptyList(), bed)
                 val ax = xs[i]
                 val ay = ys[i]
                 val bx = xs[i + 1]
                 val by = ys[i + 1]
-                val dab = hypot(bx - ax, by - ay)
+                val abx = bx - ax; val aby = by - ay
+                val dab = sqrt(abx * abx + aby * aby)
                 val jEnd = if (closeLoop && i == 0) m - 2 else m - 1
                 for (j in i + 2 until jEnd) {
                     val cx = xs[j]
                     val cy = ys[j]
                     val dx = xs[j + 1]
                     val dy = ys[j + 1]
-                    val currentLen = dab + hypot(dx - cx, dy - cy)
-                    val swappedLen = hypot(cx - ax, cy - ay) + hypot(dx - bx, dy - by)
+                    val dcx = dx - cx; val dcy = dy - cy
+                    val cax = cx - ax; val cay = cy - ay
+                    val dbx = dx - bx; val dby = dy - by
+                    val currentLen = dab + sqrt(dcx * dcx + dcy * dcy)
+                    val swappedLen = sqrt(cax * cax + cay * cay) + sqrt(dbx * dbx + dby * dby)
                     if (swappedLen + 1e-4f < currentLen) {
                         var l = i + 1
                         var r = j

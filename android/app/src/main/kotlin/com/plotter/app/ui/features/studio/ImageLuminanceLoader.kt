@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import com.plotter.engine.LuminanceImage
@@ -13,19 +15,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 interface LuminanceImageLoader {
-    suspend fun load(uriString: String, maxDimPx: Int = 256): LoadedLuminanceImage?
+    suspend fun load(uriString: String, maxDimPx: Int = 1080): LoadedLuminanceImage?
 }
 
-data class LoadedLuminanceImage(
-    val displayName: String,
-    val image: LuminanceImage
-)
+data class LoadedLuminanceImage(val displayName: String, val image: LuminanceImage)
 
-/**
- * Loads user-picked images via zero-permission PickVisualMedia URI.
- * Uses ImageDecoder on API 28+ so EXIF orientation is respected automatically
- * (portrait photos stay upright) with safe BitmapFactory fallback on API 26-27.
- */
 class AndroidImageLuminanceLoader(
     context: Context,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
@@ -33,76 +27,68 @@ class AndroidImageLuminanceLoader(
     private val appContext = context.applicationContext
 
     override suspend fun load(uriString: String, maxDimPx: Int): LoadedLuminanceImage? = withContext(ioDispatcher) {
+        val safeMax = maxDimPx.coerceIn(64, 1080)
         try {
             val uri = Uri.parse(uriString)
             val decoded = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                val source = ImageDecoder.createSource(appContext.contentResolver, uri)
-                ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                ImageDecoder.decodeBitmap(ImageDecoder.createSource(appContext.contentResolver, uri)) { decoder, info, _ ->
                     decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                     decoder.isMutableRequired = false
-                    val w = info.size.width
-                    val h = info.size.height
-                    val largest = maxOf(w, h)
-                    if (largest > maxDimPx) {
-                        val ratio = maxDimPx.toFloat() / largest.toFloat()
-                        decoder.setTargetSize(
-                            (w * ratio).toInt().coerceAtLeast(1),
-                            (h * ratio).toInt().coerceAtLeast(1)
-                        )
+                    val largest = maxOf(info.size.width, info.size.height)
+                    if (largest > safeMax) {
+                        val ratio = safeMax.toFloat() / largest.toFloat()
+                        decoder.setTargetSize((info.size.width * ratio).toInt().coerceAtLeast(1), (info.size.height * ratio).toInt().coerceAtLeast(1))
                     }
                 }
             } else {
-                decodeLegacy(uri, maxDimPx)
+                decodeLegacy(uri, safeMax)
             } ?: return@withContext null
 
-            val scaled = scaleToMax(decoded, maxDimPx)
+            val scaled = scaleToMax(decoded, safeMax)
             try {
-                val w = scaled.width
-                val h = scaled.height
-                val pixels = IntArray(w * h)
+                val w = scaled.width; val h = scaled.height; val pixels = IntArray(w * h)
                 scaled.getPixels(pixels, 0, w, 0, 0, w, h)
                 val label = uri.lastPathSegment?.substringAfterLast('/')?.take(28).orEmpty().ifBlank { "Selected photo" }
-                LoadedLuminanceImage(
-                    displayName = label,
-                    image = LuminanceImage.fromArgbPixels(w, h, pixels).autoContrast()
-                )
+                LoadedLuminanceImage(label, LuminanceImage.fromArgbPixels(w, h, pixels).autoContrast())
             } finally {
                 if (scaled !== decoded) scaled.recycle()
                 decoded.recycle()
             }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (_: Exception) {
-            null
-        }
+        } catch (ce: CancellationException) { throw ce } catch (_: Exception) { null }
     }
 
     private fun decodeLegacy(uri: Uri, maxDimPx: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        appContext.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, bounds)
-        } ?: return null
+        appContext.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-
         var sample = 1
-        while ((bounds.outWidth / sample) > maxDimPx * 2 || (bounds.outHeight / sample) > maxDimPx * 2) {
-            sample *= 2
+        while ((bounds.outWidth / sample) > maxDimPx * 2 || (bounds.outHeight / sample) > maxDimPx * 2) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
+        val bmp = appContext.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
+        val orientation = runCatching {
+            appContext.contentResolver.openInputStream(uri)?.use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }
+        }.getOrNull() ?: ExifInterface.ORIENTATION_NORMAL
+        val matrix = Matrix().apply {
+            when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> postRotate(90f)
+                ExifInterface.ORIENTATION_ROTATE_180 -> postRotate(180f)
+                ExifInterface.ORIENTATION_ROTATE_270 -> postRotate(270f)
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> postScale(-1f, 1f)
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> postScale(1f, -1f)
+                ExifInterface.ORIENTATION_TRANSPOSE -> { postRotate(90f); postScale(-1f, 1f) }
+                ExifInterface.ORIENTATION_TRANSVERSE -> { postRotate(270f); postScale(-1f, 1f) }
+                else -> return bmp
+            }
         }
-        val decodeOpts = BitmapFactory.Options().apply {
-            inSampleSize = sample
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        return appContext.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, decodeOpts)
-        }
+        val rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, matrix, true)
+        if (rotated !== bmp) bmp.recycle()
+        return rotated
     }
 
     private fun scaleToMax(src: Bitmap, maxDimPx: Int): Bitmap {
         val largest = maxOf(src.width, src.height)
         if (largest <= maxDimPx) return src
         val ratio = maxDimPx.toFloat() / largest.toFloat()
-        val nw = (src.width * ratio).toInt().coerceAtLeast(1)
-        val nh = (src.height * ratio).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(src, nw, nh, true)
+        return Bitmap.createScaledBitmap(src, (src.width * ratio).toInt().coerceAtLeast(1), (src.height * ratio).toInt().coerceAtLeast(1), true)
     }
 }

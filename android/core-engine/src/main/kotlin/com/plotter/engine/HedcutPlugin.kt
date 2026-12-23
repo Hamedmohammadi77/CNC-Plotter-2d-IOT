@@ -29,7 +29,16 @@ object HedcutPlugin : ImageVectorPlugin {
     override fun generate(bed: BedBounds, params: ParamValues): VectorDocument =
         generate(bed, LuminanceImage.syntheticSample(96, 96), params)
 
-    override fun generate(bed: BedBounds, image: LuminanceImage, params: ParamValues): VectorDocument {
+    override fun generate(bed: BedBounds, image: LuminanceImage, params: ParamValues): VectorDocument =
+        generate(bed, image, params) { false }
+
+    override fun generate(
+        bed: BedBounds,
+        image: LuminanceImage,
+        params: ParamValues,
+        isCancelled: () -> Boolean
+    ): VectorDocument {
+        if (isCancelled()) return VectorDocument("hedcut_cancelled", emptyList(), bed)
         val dotStep = params.float(dotSpacingParam)
         val hatchStep = params.float(hatchSpacingParam)
         val shadowCut = params.float(shadowCutoffParam)
@@ -48,6 +57,7 @@ object HedcutPlugin : ImageVectorPlugin {
         // 1. Mid-tones -> jittered stipple dots (0.35mm radius crisp micro-circle for 0.7mm pen)
         var y = y0
         while (y <= y0 + usableH) {
+            if (isCancelled()) return VectorDocument("hedcut_cancelled", emptyList(), bed)
             var x = x0
             while (x <= x0 + usableW) {
                 val jx = x + (rng.nextFloat() - 0.5f) * dotStep * 0.6f
@@ -82,6 +92,7 @@ object HedcutPlugin : ImageVectorPlugin {
         val dv = 0.02f
         y = y0
         while (y <= y0 + usableH) {
+            if (isCancelled()) return VectorDocument("hedcut_cancelled", emptyList(), bed)
             var x = x0
             while (x <= x0 + usableW) {
                 val u = ((x - x0) / usableW).coerceIn(0f, 1f)

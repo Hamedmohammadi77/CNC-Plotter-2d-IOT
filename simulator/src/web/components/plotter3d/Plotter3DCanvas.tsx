@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { BacklashMarker, MonitorCommand, MonitorSnapshot, StrokeRecord } from '../../types';
-import { createSt7735DisplayMesh, type St7735DisplayHandle } from './display';
+import { createSt7735DisplayMesh, ST7735_PAGE_NAMES, type St7735DisplayHandle, type St7735PageId } from './display';
 import {
   CAMERA_PRESETS,
   ELECTRONICS_CONFIG,
@@ -19,6 +19,8 @@ import {
   createKeypad4x4,
   createRackRailGantry,
   createRotaryPenArm,
+  createTactileButtons,
+  createTwinOverlays,
   createUln2003Board,
   type BaseAndPaperHandle,
   type BreadboardWiresHandle,
@@ -27,6 +29,9 @@ import {
   type Keypad4x4Handle,
   type RackRailGantryHandle,
   type RotaryPenArmHandle,
+  type TactileAction,
+  type TactileButtonsHandle,
+  type TwinOverlaysHandle,
   type Uln2003BoardHandle,
 } from './parts';
 import './twin3d.css';
@@ -44,6 +49,16 @@ export interface Plotter3DCanvasProps {
   plannedStrokes?: StrokeRecord[];
   showWireLabels?: boolean;
   keypadPulse?: { key: string; seq: number } | null;
+  tftPage: St7735PageId;
+  onTftPageChange: (p: St7735PageId) => void;
+  joyMode: 'JOG' | 'MENU';
+  onJoyModeChange: (m: 'JOG' | 'MENU') => void;
+  menuCursor: number;
+  onMenuCursorChange: (c: number) => void;
+  jogStepMm: number;
+  onJogStepChange: (s: number) => void;
+  pulseSeq: number;
+  lastWireDir?: 'TX' | 'RX';
 }
 
 interface HoverInfo {
@@ -51,7 +66,6 @@ interface HoverInfo {
   detail: string;
 }
 
-/** Detect software WebGL (SwiftShader / llvmpipe / WARP) via GPU renderer string. */
 function detectSoftwareGl(): boolean {
   try {
     const probe = document.createElement('canvas');
@@ -88,19 +102,31 @@ export function Plotter3DCanvas({
   plannedStrokes = EMPTY_STROKES,
   showWireLabels = false,
   keypadPulse = null,
+  tftPage,
+  onTftPageChange,
+  joyMode,
+  onJoyModeChange,
+  menuCursor,
+  onMenuCursorChange,
+  jogStepMm,
+  onJogStepChange,
+  pulseSeq,
+  lastWireDir,
 }: Plotter3DCanvasProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [showTravel, setShowTravel] = useState(true);
   const [showBacklash, setShowBacklash] = useState(true);
   const [showPlanned, setShowPlanned] = useState(true);
   const [showGrid, setShowGrid] = useState(true);
+  const [showCalQr, setShowCalQr] = useState(true);
+  const [showElecFlow, setShowElecFlow] = useState(false);
+  const [showDataFlow, setShowDataFlow] = useState(false);
   const [showCallouts, setShowCallouts] = useState(showWireLabels);
   const [activePreset, setActivePreset] = useState<CameraPresetKey>('threeQuarter');
   const [hoverInfo, setHoverInfo] = useState<HoverInfo | null>(null);
   const [webglError, setWebglError] = useState<string | null>(null);
   const [controlsOpen, setControlsOpen] = useState(true);
 
-  // Latest props & view toggles held in refs so WebGLRenderer mounts ONCE
   const stateRef = useRef({
     snap,
     strokes,
@@ -111,12 +137,23 @@ export function Plotter3DCanvas({
     showBacklash,
     showPlanned,
     showGrid,
+    showCalQr,
+    showElecFlow,
+    showDataFlow,
     showCallouts,
+    tftPage,
+    joyMode,
+    menuCursor,
+    jogStepMm,
     onClear,
     onCommand,
     onManualJog,
     onManualJogXY,
     onPenToggle,
+    onTftPageChange,
+    onJoyModeChange,
+    onMenuCursorChange,
+    onJogStepChange,
   });
   stateRef.current = {
     snap,
@@ -128,18 +165,29 @@ export function Plotter3DCanvas({
     showBacklash,
     showPlanned,
     showGrid,
+    showCalQr,
+    showElecFlow,
+    showDataFlow,
     showCallouts,
+    tftPage,
+    joyMode,
+    menuCursor,
+    jogStepMm,
     onClear,
     onCommand,
     onManualJog,
     onManualJogXY,
     onPenToggle,
+    onTftPageChange,
+    onJoyModeChange,
+    onMenuCursorChange,
+    onJogStepChange,
   };
 
-  // External imperative hooks exposed from the Three.js mount effect
   const requestRenderRef = useRef<(() => void) | null>(null);
   const jumpToPresetRef = useRef<((key: CameraPresetKey) => void) | null>(null);
   const pulseKeyRef = useRef<((label: string) => void) | null>(null);
+  const dataOrbRef = useRef<((dir: 'TX' | 'RX') => void) | null>(null);
 
   const selectPreset = useCallback((key: CameraPresetKey) => {
     setActivePreset(key);
@@ -153,10 +201,7 @@ export function Plotter3DCanvas({
     const isSoftwareGl = detectSoftwareGl();
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({
-        antialias: !isSoftwareGl,
-        powerPreference: 'high-performance',
-      });
+      renderer = new THREE.WebGLRenderer({ antialias: !isSoftwareGl, powerPreference: 'high-performance' });
     } catch {
       setWebglError('WebGL is unavailable in this browser. Switch to 2D view above.');
       return;
@@ -172,20 +217,13 @@ export function Plotter3DCanvas({
     renderer.domElement.setAttribute('aria-label', 'Interactive 3D CNC pen plotter twin');
     host.appendChild(renderer.domElement);
 
-    const onContextLost = (e: Event) => {
-      e.preventDefault();
-      setWebglError('WebGL rendering context was lost.');
-    };
-    const onContextRestored = () => {
-      setWebglError(null);
-      requestRender();
-    };
+    const onContextLost = (e: Event) => { e.preventDefault(); setWebglError('WebGL rendering context was lost.'); };
+    const onContextRestored = () => { setWebglError(null); requestRender(); };
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
     const maxAniso = isSoftwareGl ? 1 : renderer.capabilities.getMaxAnisotropy();
 
-    // --- Scene, Backdrop, Fog & Studio Environment ---
     const scene = new THREE.Scene();
     const initialBg = stateRef.current.isDark ? 0x0b0f14 : 0xe9e4db;
     scene.background = new THREE.Color(initialBg);
@@ -196,13 +234,7 @@ export function Plotter3DCanvas({
     scene.environment = roomEnv;
     pmrem.dispose();
 
-    // --- Camera & OrbitControls ---
-    const camera = new THREE.PerspectiveCamera(
-      36,
-      Math.max(1, host.clientWidth) / Math.max(1, host.clientHeight),
-      1,
-      2200
-    );
+    const camera = new THREE.PerspectiveCamera(36, Math.max(1, host.clientWidth) / Math.max(1, host.clientHeight), 1, 2200);
     const initialPreset = CAMERA_PRESETS.threeQuarter;
     camera.position.set(...initialPreset.position);
 
@@ -215,7 +247,6 @@ export function Plotter3DCanvas({
     controls.target.set(...initialPreset.target);
     controls.update();
 
-    // --- 3-Point Warm/Cool Studio Lighting Rig ---
     const hemiLight = new THREE.HemisphereLight(0xdce8f8, 0x3b3026, stateRef.current.isDark ? 0.68 : 0.95);
     scene.add(hemiLight);
 
@@ -232,37 +263,26 @@ export function Plotter3DCanvas({
     keyLight.shadow.bias = -0.0005;
     keyLight.shadow.normalBias = 0.04;
     keyLight.target.position.set(74, 0, -10);
-    scene.add(keyLight.target);
-    scene.add(keyLight);
+    scene.add(keyLight.target, keyLight);
 
     const rimLight = new THREE.DirectionalLight(0x9ac4df, stateRef.current.isDark ? 0.85 : 0.55);
     rimLight.position.set(-180, 140, -220);
     scene.add(rimLight);
 
-    // Subtle workbench desk floor plane receiving soft shadows beneath MDF base
     const deskGeo = new THREE.PlaneGeometry(1800, 1800);
-    const deskMat = new THREE.MeshStandardMaterial({
-      color: stateRef.current.isDark ? 0x10151c : 0xdcd6cb,
-      roughness: 0.92,
-      metalness: 0.04,
-    });
+    const deskMat = new THREE.MeshStandardMaterial({ color: stateRef.current.isDark ? 0x10151c : 0xdcd6cb, roughness: 0.92, metalness: 0.04 });
     const deskMesh = new THREE.Mesh(deskGeo, deskMat);
     deskMesh.rotation.x = -Math.PI / 2;
     deskMesh.position.set(74, -11.95, 0);
     deskMesh.receiveShadow = true;
     scene.add(deskMesh);
 
-    // Subtle radial contact shadow underneath the MDF baseplate
     const shadowCanvas = document.createElement('canvas');
-    shadowCanvas.width = 256;
-    shadowCanvas.height = 256;
+    shadowCanvas.width = 256; shadowCanvas.height = 256;
     const sctx = shadowCanvas.getContext('2d')!;
     const sgrad = sctx.createRadialGradient(128, 128, 22, 128, 128, 124);
-    sgrad.addColorStop(0, 'rgba(0,0,0,0.48)');
-    sgrad.addColorStop(0.68, 'rgba(0,0,0,0.18)');
-    sgrad.addColorStop(1, 'rgba(0,0,0,0.0)');
-    sctx.fillStyle = sgrad;
-    sctx.fillRect(0, 0, 256, 256);
+    sgrad.addColorStop(0, 'rgba(0,0,0,0.48)'); sgrad.addColorStop(0.68, 'rgba(0,0,0,0.18)'); sgrad.addColorStop(1, 'rgba(0,0,0,0.0)');
+    sctx.fillStyle = sgrad; sctx.fillRect(0, 0, 256, 256);
     const shadowTex = new THREE.CanvasTexture(shadowCanvas);
     const contactShadow = new THREE.Mesh(
       new THREE.PlaneGeometry(340, 355),
@@ -272,9 +292,6 @@ export function Plotter3DCanvas({
     contactShadow.position.set(82, -11.8, -6);
     scene.add(contactShadow);
 
-    // =========================================================================
-    // Assemble All Real-World Hardware Sub-Assemblies
-    // =========================================================================
     const baseAndPaper: BaseAndPaperHandle = createBaseAndPaper(maxAniso);
     scene.add(baseAndPaper.group);
 
@@ -285,40 +302,26 @@ export function Plotter3DCanvas({
     gantry.xCarriageMount.add(penArm.group);
 
     const uCfg = ELECTRONICS_CONFIG.ulnBoards;
-    const ulnZ: Uln2003BoardHandle = createUln2003Board({
-      axisLabel: 'Z',
-      position: [uCfg.z.x, ELECTRONICS_CONFIG.deckTopY, uCfg.z.z],
-      maxAnisotropy: maxAniso,
-    });
-    const ulnY: Uln2003BoardHandle = createUln2003Board({
-      axisLabel: 'Y',
-      position: [uCfg.y.x, ELECTRONICS_CONFIG.deckTopY, uCfg.y.z],
-      maxAnisotropy: maxAniso,
-    });
-    const ulnX: Uln2003BoardHandle = createUln2003Board({
-      axisLabel: 'X',
-      position: [uCfg.x.x, ELECTRONICS_CONFIG.deckTopY, uCfg.x.z],
-      maxAnisotropy: maxAniso,
-    });
+    const ulnZ: Uln2003BoardHandle = createUln2003Board({ axisLabel: 'Z', position: [uCfg.z.x, ELECTRONICS_CONFIG.deckTopY, uCfg.z.z], maxAnisotropy: maxAniso });
+    const ulnY: Uln2003BoardHandle = createUln2003Board({ axisLabel: 'Y', position: [uCfg.y.x, ELECTRONICS_CONFIG.deckTopY, uCfg.y.z], maxAnisotropy: maxAniso });
+    const ulnX: Uln2003BoardHandle = createUln2003Board({ axisLabel: 'X', position: [uCfg.x.x, ELECTRONICS_CONFIG.deckTopY, uCfg.x.z], maxAnisotropy: maxAniso });
     scene.add(ulnZ.group, ulnY.group, ulnX.group);
 
     const esp32: Esp32BoardHandle = createEsp32Board(maxAniso);
     scene.add(esp32.group);
 
-    const ulnSockets = {
-      x: ulnX.socketLocal.clone().add(ulnX.group.position),
-      y: ulnY.socketLocal.clone().add(ulnY.group.position),
-      z: ulnZ.socketLocal.clone().add(ulnZ.group.position),
-    };
-    const ulnHeaders = {
-      x: ulnX.headerLocal.clone().add(ulnX.group.position),
-      y: ulnY.headerLocal.clone().add(ulnY.group.position),
-      z: ulnZ.headerLocal.clone().add(ulnZ.group.position),
-    };
     const breadboardWires: BreadboardWiresHandle = createBreadboardWires({
       maxAnisotropy: maxAniso,
-      ulnSockets,
-      ulnHeaders,
+      ulnSockets: {
+        x: ulnX.socketLocal.clone().add(ulnX.group.position),
+        y: ulnY.socketLocal.clone().add(ulnY.group.position),
+        z: ulnZ.socketLocal.clone().add(ulnZ.group.position),
+      },
+      ulnHeaders: {
+        x: ulnX.headerLocal.clone().add(ulnX.group.position),
+        y: ulnY.headerLocal.clone().add(ulnY.group.position),
+        z: ulnZ.headerLocal.clone().add(ulnZ.group.position),
+      },
     });
     scene.add(breadboardWires.group);
 
@@ -327,6 +330,12 @@ export function Plotter3DCanvas({
 
     const keypad: Keypad4x4Handle = createKeypad4x4(maxAniso);
     scene.add(keypad.group);
+
+    const tactileButtons: TactileButtonsHandle = createTactileButtons();
+    scene.add(tactileButtons.group);
+
+    const overlays: TwinOverlaysHandle = createTwinOverlays(isSoftwareGl);
+    scene.add(overlays.group);
 
     const tftCfg = ELECTRONICS_CONFIG.tft;
     const tftDisplay: St7735DisplayHandle = createSt7735DisplayMesh({
@@ -337,13 +346,12 @@ export function Plotter3DCanvas({
     });
     scene.add(tftDisplay.group);
 
-    // Register interactive raycast targets on layer 1 for fast pointer hit tests
     const interactables: THREE.Object3D[] = [
       joystick.capHitTarget,
       ...keypad.keyMeshes,
+      ...tactileButtons.hitMeshes,
       tftDisplay.raycastTarget,
     ];
-    // Add motors/pen/esp32/uln2003 meshes for hover telemetry callouts
     const hoverTargets: THREE.Object3D[] = [...interactables];
     scene.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh && obj.userData.partId && !hoverTargets.includes(obj)) {
@@ -351,64 +359,76 @@ export function Plotter3DCanvas({
       }
     });
 
-    // Helper mapping partId to crisp live hover callout text
     const describePart = (partId: string): HoverInfo => {
       const s = stateRef.current.snap;
       switch (partId) {
         case 'stepper_x':
-          return {
-            title: '28BYJ-48 X-Axis Stepper',
-            detail: `X: ${s.xMm.toFixed(2)} mm · ${(s.xMm * KINEMATICS.stepsPerMm).toFixed(0)} half-steps · BL:${s.backlashCountX}`,
-          };
+          return { title: '28BYJ-48 X-Axis Stepper', detail: `Cmd:${s.xMm.toFixed(2)} Phys:${s.physicalXMm.toFixed(2)} mm · BL:${s.backlashCountX}` };
         case 'stepper_y':
-          return {
-            title: '28BYJ-48 Y-Axis Stepper',
-            detail: `Y: ${s.yMm.toFixed(2)} mm · ${(s.yMm * KINEMATICS.stepsPerMm).toFixed(0)} half-steps · BL:${s.backlashCountY}`,
-          };
+          return { title: '28BYJ-48 Y-Axis Stepper', detail: `Cmd:${s.yMm.toFixed(2)} Phys:${s.physicalYMm.toFixed(2)} mm · BL:${s.backlashCountY}` };
         case 'stepper_z':
         case 'pen_arm': {
-          const kin = computePenArmKinematics(s.xMm, s.yMm, s.zMm, s.bedMaxYMm);
-          return {
-            title: 'Rotary Pivot-Arm Z + SGP-102 (0.7 mm)',
-            detail: `Z: ${s.zMm.toFixed(2)} mm · Tilt: ${((kin.tiltBelowHorizontalRad * 180) / Math.PI).toFixed(1)}° · ${s.penDown ? 'PEN DOWN' : 'PEN UP'}`,
-          };
+          const kin = computePenArmKinematics(s.physicalXMm, s.physicalYMm, s.zMm, s.bedMaxYMm);
+          return { title: 'Rotary Pivot-Arm Z + SGP-102 (0.7 mm)', detail: `Z:${s.zMm.toFixed(2)} mm · Tilt:${((kin.tiltBelowHorizontalRad * 180) / Math.PI).toFixed(1)} deg · ${s.penDown ? 'PEN DOWN' : 'PEN UP'}` };
         }
         case 'uln2003_x':
-          return { title: 'ULN2003 Driver (X)', detail: `Coil ${s.coilMask & 1 ? 'ENERGIZED' : 'IDLE'} · 4-phase half-step LEDs` };
+          return { title: 'ULN2003 Driver (X)', detail: `Coil ${s.coilMask & 1 ? 'ENERGIZED' : 'IDLE'} · Phase 0x${(s.debugTelem.coilPhaseXy & 0x0f).toString(16).toUpperCase()}` };
         case 'uln2003_y':
-          return { title: 'ULN2003 Driver (Y)', detail: `Coil ${s.coilMask & 2 ? 'ENERGIZED' : 'IDLE'} · 4-phase half-step LEDs` };
+          return { title: 'ULN2003 Driver (Y)', detail: `Coil ${s.coilMask & 2 ? 'ENERGIZED' : 'IDLE'} · Phase 0x${((s.debugTelem.coilPhaseXy >> 4) & 0x0f).toString(16).toUpperCase()}` };
         case 'uln2003_z':
-          return { title: 'ULN2003 Driver (Z)', detail: `Coil ${s.coilMask & 4 ? 'ENERGIZED' : 'IDLE'} · 4-phase half-step LEDs` };
+          return { title: 'ULN2003 Driver (Z)', detail: `Coil ${s.coilMask & 4 ? 'ENERGIZED' : 'IDLE'} · Phase 0x${(s.debugTelem.coilPhaseZ & 0x0f).toString(16).toUpperCase()}` };
         case 'esp32_s3':
-          return { title: 'ESP32-S3-N16R8 Controller', detail: `${s.stateName} · BUF ${32 - s.freeSlots}/32 · ws://${s.ip}:${s.port}` };
+        case 'gpio38_led':
+          return { title: 'ESP32-S3-N16R8 + GPIO38 RGB LED', detail: `${s.stateName} · ${s.paired ? 'TOFU Paired' : 'Unpaired'} · BUF ${32 - s.freeSlots}/32` };
         case 'st7735_display':
-          return {
-            title: '1.8" ST7735 128x160 SPI TFT',
-            detail: s.authRequired && !s.authorized ? 'Showing PLT1 Pairing QR' : `HUD Active · SEQ ${s.lastAckSeq}`,
-          };
+          return { title: 'ST7735 TFT (Simulated / Future HW Plan)', detail: `Page ${stateRef.current.tftPage + 1}/6 (${ST7735_PAGE_NAMES[stateRef.current.tftPage]}) · Click to cycle` };
         case 'joystick_hw504':
-          return {
-            title: 'HW-504 2-Axis Joystick',
-            detail: 'Drag cap to jog X/Y · Click cap (SW) to toggle Pen',
-          };
+          return { title: 'HW-504 Joystick (Simulated / Future HW Plan)', detail: `Mode: ${stateRef.current.joyMode} · Drag to move, click SW (long-press >=600ms switches mode)` };
+        case 'joy_mode_btn':
+          return { title: 'MODE Toggle (Simulated / Future HW Plan)', detail: `Click to toggle JOG <-> MENU (now ${stateRef.current.joyMode})` };
+        case 'tactile_buttons':
+          return { title: '4 Tactile Buttons (Simulated / Future HW Plan)', detail: 'Red: E-STOP · Amber: Pause/Resume · Brass: Home · Teal: Pen' };
         case 'keypad_4x4':
-          return {
-            title: '4x4 Tactile Matrix Keypad',
-            detail: 'Click keys: A/B/C/D jog · 1/4 pen · 2 home · # E-STOP',
-          };
+          return { title: '4x4 Keypad (Simulated / Future HW Plan)', detail: 'A/B/C/D jog · 1/4 pen · 2 home · # E-STOP' };
+        case 'cal_qr':
+          return { title: 'Calibration Marker (CAL|120x120)', detail: 'Fixed outside [0..100, 0..100] drawable bed for phone CameraX' };
         case 'breadboard':
           return { title: '830-Tie-Point Breadboard', detail: 'Power rails & signal bus distribution' };
-        case 'x_rail':
-        case 'y_rail':
-        case 'x_carriage':
-          return { title: 'FDM Rack-and-Pinion Gantry', detail: `65.19 half-steps/mm · 22 step backlash compensation` };
         default:
           return { title: 'CNC Plotter Bed', detail: `${s.bedMaxXMm}x${s.bedMaxYMm} mm drawable sheet` };
       }
     };
 
-    // --- State Tracking for smooth animations & pulses ---
+    const executeMenuAction = () => {
+      const cur = stateRef.current;
+      if (cur.tftPage === 1) {
+        const idx = cur.menuCursor % 4;
+        if (idx === 0) {
+          const steps = [0.5, 1, 5];
+          const next = steps[(steps.indexOf(cur.jogStepMm) + 1) % steps.length];
+          cur.onJogStepChange(next);
+        } else if (idx === 1) cur.onPenToggle?.();
+        else if (idx === 2) cur.onCommand?.({ cmd: 'pressButton', btn: 'HOME' });
+        else cur.onCommand?.({ cmd: 'keypad', key: '*' });
+      } else if (cur.tftPage === 2) {
+        const f = cur.snap.files[cur.menuCursor % Math.max(1, cur.snap.files.length)];
+        if (f) cur.onCommand?.({ cmd: 'runFile', name: f.name });
+      } else if (cur.tftPage === 4) {
+        const now = performance.now();
+        if (now - lastResetConfirmMs <= 3000) {
+          lastResetConfirmMs = 0;
+          cur.onCommand?.({ cmd: 'resetPairing' });
+        } else {
+          lastResetConfirmMs = now;
+          setHoverInfo({ title: 'Confirm Reset Pairing', detail: 'Click joystick SW again within 3s to clear TOFU owner.' });
+        }
+      } else {
+        cur.onTftPageChange(((cur.tftPage + 1) % 6) as St7735PageId);
+      }
+    };
+
     let cameraAnimating = false;
+    let lastResetConfirmMs = 0;
     let lastBacklashX = stateRef.current.snap.backlashCountX;
     let lastBacklashY = stateRef.current.snap.backlashCountY;
     let blPulseX = 0;
@@ -416,14 +436,15 @@ export function Plotter3DCanvas({
     let animatedZMm = stateRef.current.snap.zMm;
     let prevThemeDark = stateRef.current.isDark;
 
-    // Joystick dragging state
     let joyDragging = false;
     let joyOrigin = new THREE.Vector3();
     let joyTiltX = 0;
     let joyTiltY = 0;
     let joyDownScreenX = 0;
     let joyDownScreenY = 0;
+    let joyDownTimeMs = 0;
     let joyAccumMs = 0;
+    let joyMenuStepCooldownMs = 0;
     let joyMovedDist = 0;
 
     let frameId = 0;
@@ -433,11 +454,14 @@ export function Plotter3DCanvas({
     let wasIdle = true;
     let lastTickMs = performance.now();
 
+    const _xMotorWorld = new THREE.Vector3();
+    const _yMotorWorld = new THREE.Vector3();
+    const _zMotorWorld = new THREE.Vector3();
+
     function applySceneState(dt: number, nowSec: number): boolean {
       const cur = stateRef.current;
       const s = cur.snap;
 
-      // Smoothly update theme backdrop / fog / studio lighting when toggling Dark/Light C1
       if (cur.isDark !== prevThemeDark) {
         prevThemeDark = cur.isDark;
         const targetBgHex = cur.isDark ? 0x0b0f14 : 0xe9e4db;
@@ -449,48 +473,32 @@ export function Plotter3DCanvas({
         rimLight.intensity = cur.isDark ? 0.85 : 0.55;
       }
 
-      // Detect backlash reversal events -> trigger subtle visual gear pulse ring
-      if (s.backlashCountX > lastBacklashX) {
-        lastBacklashX = s.backlashCountX;
-        blPulseX = 1.0;
-      } else if (s.backlashCountX < lastBacklashX) {
-        lastBacklashX = s.backlashCountX;
-      }
-      if (s.backlashCountY > lastBacklashY) {
-        lastBacklashY = s.backlashCountY;
-        blPulseY = 1.0;
-      } else if (s.backlashCountY < lastBacklashY) {
-        lastBacklashY = s.backlashCountY;
-      }
+      if (s.backlashCountX > lastBacklashX) { lastBacklashX = s.backlashCountX; blPulseX = 1.0; }
+      else if (s.backlashCountX < lastBacklashX) lastBacklashX = s.backlashCountX;
+      if (s.backlashCountY > lastBacklashY) { lastBacklashY = s.backlashCountY; blPulseY = 1.0; }
+      else if (s.backlashCountY < lastBacklashY) lastBacklashY = s.backlashCountY;
       blPulseX = Math.max(0, blPulseX - dt * 2.5);
       blPulseY = Math.max(0, blPulseY - dt * 2.5);
 
-      // Smooth rotary pivot-arm animation on pen up/down transitions (visible ~0.37 s swing)
       const zDiff = s.zMm - animatedZMm;
       const zMoving = Math.abs(zDiff) > 0.01;
       if (zMoving) {
         const zDt = Math.min(dt, 0.04);
-        const maxStep = 13.5 * zDt; // 5 mm travel takes ~0.37 s with soft ease at ends
+        const maxStep = 13.5 * zDt;
         const eased = zDiff * (1 - Math.exp(-10 * zDt));
-        const step =
-          Math.abs(zDiff) > 0.8
-            ? Math.sign(zDiff) * Math.min(Math.abs(zDiff), Math.max(Math.abs(eased), maxStep * 0.65))
-            : eased;
+        const step = Math.abs(zDiff) > 0.8 ? Math.sign(zDiff) * Math.min(Math.abs(zDiff), Math.max(Math.abs(eased), maxStep * 0.65)) : eased;
         animatedZMm += step;
-        if (Math.abs(s.zMm - animatedZMm) <= 0.01) {
-          animatedZMm = s.zMm;
-        }
+        if (Math.abs(s.zMm - animatedZMm) <= 0.01) animatedZMm = s.zMm;
       } else {
         animatedZMm = s.zMm;
       }
 
-      // Update rotary pen arm & rack-and-pinion gantry kinematics
-      const kin = computePenArmKinematics(s.xMm, s.yMm, animatedZMm, s.bedMaxYMm);
+      const kin = computePenArmKinematics(s.physicalXMm, s.physicalYMm, animatedZMm, s.bedMaxYMm);
       gantry.updatePositions({
         pivotWorldX: kin.pivotWorldX,
         railCenterWorldZ: kin.railCenterWorldZ,
-        xMm: s.xMm,
-        yMm: s.yMm,
+        xMm: s.physicalXMm,
+        yMm: s.physicalYMm,
         backlashPulseX: blPulseX,
         backlashPulseY: blPulseY,
       });
@@ -501,7 +509,6 @@ export function Plotter3DCanvas({
         penDown: animatedZMm <= 0.35,
       });
 
-      // Keep all 3 rainbow motor ribbons physically plugged into each 28BYJ-48 blue coil box
       gantry.group.updateMatrixWorld(true);
       breadboardWires.updateMotorRibbons({
         yExitWorld: gantry.yMotor.group.localToWorld(gantry.yMotor.wireExitLocal.clone()),
@@ -509,15 +516,33 @@ export function Plotter3DCanvas({
         zExitWorld: penArm.zMotor.group.localToWorld(penArm.zMotor.wireExitLocal.clone()),
       });
 
-      // Update animated ULN2003 4-phase LEDs (8-step half-stepping phase)
+      gantry.yMotor.group.getWorldPosition(_yMotorWorld);
+      gantry.xMotor.group.getWorldPosition(_xMotorWorld);
+      penArm.zMotor.group.getWorldPosition(_zMotorWorld);
+
       ulnX.updatePhaseLeds((s.coilMask & 1) !== 0, Math.round(s.xMm * KINEMATICS.stepsPerMm));
       ulnY.updatePhaseLeds((s.coilMask & 2) !== 0, Math.round(s.yMm * KINEMATICS.stepsPerMm));
       ulnZ.updatePhaseLeds((s.coilMask & 4) !== 0 || zMoving, Math.round(animatedZMm * KINEMATICS.stepsPerMm));
 
-      // Update ESP32-S3 RGB status LED
-      esp32.updateStatusLed(s.stateCode, nowSec);
+      esp32.updateStatusLed(s.stateCode, s.paired, s.authorized, s.authRequired, nowSec);
+      tactileButtons.update(cur.joyMode, dt);
+      baseAndPaper.setCalQrVisible(cur.showCalQr);
 
-      // Update isolated ST7735 128x160 TFT CanvasTexture
+      const overlayAnim = overlays.update({
+        showElec: cur.showElecFlow,
+        showData: cur.showDataFlow,
+        coilMask: s.coilMask,
+        freeSlots: s.freeSlots,
+        connected: s.connected,
+        stateCode: s.stateCode,
+        timeSec: nowSec,
+        dt,
+        yMotorPos: _yMotorWorld,
+        xMotorPos: _xMotorWorld,
+        zMotorPos: _zMotorWorld,
+        isSoftwareGl,
+      });
+
       tftDisplay.update({
         ip: s.ip,
         port: s.port,
@@ -534,15 +559,25 @@ export function Plotter3DCanvas({
         offlineTotal: s.offlineTotal,
         bootIdHex: s.bootIdHex,
         authRequired: s.authRequired,
+        paired: s.paired,
         authorized: s.authorized,
         qrPayload: s.qrPayload,
         qrDataUrl: s.qrDataUrl,
         penDown: s.penDown,
         dryRun: s.dryRun,
         zeroed: s.zeroed,
+        page: cur.tftPage,
+        joyMode: cur.joyMode,
+        menuCursor: cur.menuCursor,
+        jogStepMm: cur.jogStepMm,
+        files: s.files,
+        debugTelem: s.debugTelem,
+        calFaults: s.calFaults,
+        coilMask: s.coilMask,
+        bedMaxXMm: s.bedMaxXMm,
+        bedMaxYMm: s.bedMaxYMm,
       });
 
-      // Update incremental paper ink CanvasTexture
       baseAndPaper.updateInk({
         strokes: cur.strokes,
         backlash: cur.backlash,
@@ -556,37 +591,46 @@ export function Plotter3DCanvas({
         bedMaxYMm: s.bedMaxYMm,
       });
 
-      // Keypad press animation
       keypad.stepAnimations(dt);
 
-      // Joystick spring-return + continuous jogging while dragged
-      let keepAnimating = zMoving || blPulseX > 0.01 || blPulseY > 0.01;
+      let keepAnimating = zMoving || blPulseX > 0.01 || blPulseY > 0.01 || overlayAnim || (s.authRequired && (!s.paired || !s.authorized));
       if (joyDragging) {
         joystick.setTilt(joyTiltX, joyTiltY, false);
         joyAccumMs += dt * 1000;
-        if (joyAccumMs >= 55 && (Math.abs(joyTiltX) > 0.12 || Math.abs(joyTiltY) > 0.12)) {
-          joyAccumMs = 0;
-          const dx = Math.abs(joyTiltX) > 0.12 ? joyTiltX * 2.2 : 0;
-          const dy = Math.abs(joyTiltY) > 0.12 ? joyTiltY * 2.2 : 0;
-          if (cur.onManualJogXY) {
-            cur.onManualJogXY(dx, dy);
-          } else {
-            if (dx !== 0) cur.onManualJog?.('X', dx);
-            if (dy !== 0) cur.onManualJog?.('Y', dy);
+        joyMenuStepCooldownMs = Math.max(0, joyMenuStepCooldownMs - dt * 1000);
+        if (cur.joyMode === 'JOG') {
+          if (joyAccumMs >= 55 && (Math.abs(joyTiltX) > 0.12 || Math.abs(joyTiltY) > 0.12)) {
+            joyAccumMs = 0;
+            const dx = Math.abs(joyTiltX) > 0.12 ? joyTiltX * cur.jogStepMm * 1.1 : 0;
+            const dy = Math.abs(joyTiltY) > 0.12 ? joyTiltY * cur.jogStepMm * 1.1 : 0;
+            if (cur.onManualJogXY) cur.onManualJogXY(dx, dy);
+            else {
+              if (dx !== 0) cur.onManualJog?.('X', dx);
+              if (dy !== 0) cur.onManualJog?.('Y', dy);
+            }
+          }
+        } else if (joyMenuStepCooldownMs <= 0) {
+          if (Math.abs(joyTiltX) > 0.45) {
+            joyMenuStepCooldownMs = 240;
+            const nextP = ((cur.tftPage + (joyTiltX > 0 ? 1 : 5)) % 6) as St7735PageId;
+            cur.onTftPageChange(nextP);
+          } else if (Math.abs(joyTiltY) > 0.45) {
+            joyMenuStepCooldownMs = 240;
+            const menuLen = cur.tftPage === 1 ? 4 : cur.tftPage === 2 ? Math.max(1, cur.snap.files.length) : 1;
+            const delta = joyTiltY < 0 ? 1 : -1;
+            cur.onMenuCursorChange((((cur.menuCursor + delta) % menuLen) + menuLen) % menuLen);
           }
         }
         keepAnimating = true;
       } else if (Math.abs(joyTiltX) > 0.01 || Math.abs(joyTiltY) > 0.01) {
         const decay = Math.exp(-12 * dt);
-        joyTiltX *= decay;
-        joyTiltY *= decay;
+        joyTiltX *= decay; joyTiltY *= decay;
         if (Math.abs(joyTiltX) < 0.01) joyTiltX = 0;
         if (Math.abs(joyTiltY) < 0.01) joyTiltY = 0;
         joystick.setTilt(joyTiltX, joyTiltY, false);
         keepAnimating = true;
       }
 
-      // Smooth exponential camera preset transition
       if (cameraAnimating) {
         if (isSoftwareGl) {
           camera.position.copy(_camTargetPos);
@@ -596,16 +640,11 @@ export function Plotter3DCanvas({
           const alpha = 1 - Math.exp(-8 * dt);
           camera.position.lerp(_camTargetPos, alpha);
           controls.target.lerp(_camTargetLook, alpha);
-          if (
-            camera.position.distanceTo(_camTargetPos) < 0.45 &&
-            controls.target.distanceTo(_camTargetLook) < 0.45
-          ) {
+          if (camera.position.distanceTo(_camTargetPos) < 0.45 && controls.target.distanceTo(_camTargetLook) < 0.45) {
             camera.position.copy(_camTargetPos);
             controls.target.copy(_camTargetLook);
             cameraAnimating = false;
-          } else {
-            keepAnimating = true;
-          }
+          } else keepAnimating = true;
         }
       }
 
@@ -615,54 +654,37 @@ export function Plotter3DCanvas({
 
     function afterDraw(cb: () => void) {
       const gl = renderer.getContext() as WebGL2RenderingContext;
-      if (!gl || !gl.fenceSync) {
-        frameId = window.setTimeout(cb, 80);
-        return;
-      }
+      if (!gl || !gl.fenceSync) { frameId = window.setTimeout(cb, 80); return; }
       const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       gl.flush();
       const poll = () => {
         if (disposed) return;
         const st = sync ? gl.getSyncParameter(sync, gl.SYNC_STATUS) : gl.SIGNALED;
-        if (st === gl.UNSIGNALED) {
-          frameId = window.setTimeout(poll, 5);
-        } else {
-          if (sync) gl.deleteSync(sync);
-          frameId = window.setTimeout(cb, 65);
-        }
+        if (st === gl.UNSIGNALED) frameId = window.setTimeout(poll, 5);
+        else { if (sync) gl.deleteSync(sync); frameId = window.setTimeout(cb, 65); }
       };
       frameId = window.setTimeout(poll, 5);
     }
 
     function requestRender() {
       if (disposed) return;
-      if (renderBusy) {
-        renderDirty = true;
-        return;
-      }
+      if (renderBusy) { renderDirty = true; return; }
       renderBusy = true;
       frameId = requestAnimationFrame(() => {
         if (disposed) return;
         const now = performance.now();
-        // Reset dt cleanly when waking from idle so animations never skip 70% on frame 1
         const dt = wasIdle ? 1 / 60 : Math.min(0.05, Math.max(0.004, (now - lastTickMs) / 1000));
         wasIdle = false;
         lastTickMs = now;
         renderDirty = false;
-
         const keepAnimating = applySceneState(dt, now / 1000);
         renderer.render(scene, camera);
-
         const done = () => {
           renderBusy = false;
-          if (!disposed && (renderDirty || keepAnimating)) {
-            requestRender();
-          } else {
-            wasIdle = true;
-          }
+          if (!disposed && (renderDirty || keepAnimating)) requestRender();
+          else wasIdle = true;
         };
-        if (isSoftwareGl) afterDraw(done);
-        else done();
+        if (isSoftwareGl) afterDraw(done); else done();
       });
     }
 
@@ -674,20 +696,12 @@ export function Plotter3DCanvas({
       cameraAnimating = true;
       requestRender();
     };
-    pulseKeyRef.current = (label: string) => {
-      keypad.pulseKey(label);
-      requestRender();
-    };
+    pulseKeyRef.current = (label: string) => { keypad.pulseKey(label); requestRender(); };
+    dataOrbRef.current = (dir: 'TX' | 'RX') => { overlays.triggerDataPacket(dir); requestRender(); };
 
-    // Cancel scripted camera fly-to when user manually drags/zooms
-    controls.addEventListener('start', () => {
-      cameraAnimating = false;
-    });
-    controls.addEventListener('change', () => {
-      requestRender();
-    });
+    controls.addEventListener('start', () => { cameraAnimating = false; });
+    controls.addEventListener('change', () => { requestRender(); });
 
-    // --- Pointer Interaction: Joystick Drag/SW, Keypad Clicks, Hover Callouts ---
     const updateNdc = (ev: PointerEvent) => {
       const rect = renderer.domElement.getBoundingClientRect();
       _mouseNdc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
@@ -702,13 +716,13 @@ export function Plotter3DCanvas({
       if (hits.length === 0) return;
 
       const hitObj = hits[0].object;
-      // 1. HW-504 joystick cap drag / click (SW)
       if (hitObj.userData.interactive === 'joystick') {
         ev.stopPropagation();
         joyDragging = true;
         joyMovedDist = 0;
         joyDownScreenX = ev.clientX;
         joyDownScreenY = ev.clientY;
+        joyDownTimeMs = performance.now();
         controls.enabled = false;
         joystick.group.getWorldPosition(joyOrigin);
         joyOrigin.y += 18;
@@ -718,7 +732,26 @@ export function Plotter3DCanvas({
         return;
       }
 
-      // 2. 4x4 tactile matrix keypad key press
+      if (hitObj.userData.interactive === 'tft_next') {
+        ev.stopPropagation();
+        stateRef.current.onTftPageChange(((stateRef.current.tftPage + 1) % 6) as St7735PageId);
+        requestRender();
+        return;
+      }
+
+      const tac = hitObj.userData.tactileAction as TactileAction | undefined;
+      if (tac) {
+        ev.stopPropagation();
+        tactileButtons.pulse(tac);
+        if (tac === 'JOY_MODE') {
+          stateRef.current.onJoyModeChange(stateRef.current.joyMode === 'JOG' ? 'MENU' : 'JOG');
+        } else {
+          stateRef.current.onCommand?.({ cmd: 'pressButton', btn: tac });
+        }
+        requestRender();
+        return;
+      }
+
       const kpKey = hitObj.userData.keypadKey as string | undefined;
       if (kpKey) {
         ev.stopPropagation();
@@ -730,16 +763,12 @@ export function Plotter3DCanvas({
 
     const onPointerMove = (ev: PointerEvent) => {
       if (joyDragging) {
-        joyMovedDist = Math.max(
-          joyMovedDist,
-          Math.hypot(ev.clientX - joyDownScreenX, ev.clientY - joyDownScreenY)
-        );
+        joyMovedDist = Math.max(joyMovedDist, Math.hypot(ev.clientX - joyDownScreenX, ev.clientY - joyDownScreenY));
         updateNdc(ev);
         _raycaster.setFromCamera(_mouseNdc, camera);
         if (_raycaster.ray.intersectPlane(_dragPlane, _planeHit)) {
           joyTiltX = Math.max(-1, Math.min(1, (_planeHit.x - joyOrigin.x) / 18));
-          // Bed +Y corresponds to world -Z
-          joyTiltY = Math.max(-1, Math.min(1, -( _planeHit.z - joyOrigin.z) / 18));
+          joyTiltY = Math.max(-1, Math.min(1, -(_planeHit.z - joyOrigin.z) / 18));
         }
         requestRender();
         return;
@@ -754,13 +783,13 @@ export function Plotter3DCanvas({
       if (hits.length > 0 && hits[0].object.userData.partId) {
         const pid = String(hits[0].object.userData.partId);
         renderer.domElement.style.cursor =
-          pid === 'joystick_hw504' || pid === 'keypad_4x4' ? 'pointer' : 'grab';
+          pid === 'joystick_hw504' || pid === 'keypad_4x4' || pid === 'tactile_buttons' || pid === 'joy_mode_btn' || pid === 'st7735_display'
+            ? 'pointer'
+            : 'grab';
         setHoverInfo(describePart(pid));
       } else {
         renderer.domElement.style.cursor = 'grab';
-        if (!stateRef.current.showCallouts) {
-          setHoverInfo(null);
-        }
+        if (!stateRef.current.showCallouts) setHoverInfo(null);
       }
     };
 
@@ -768,15 +797,17 @@ export function Plotter3DCanvas({
       if (!joyDragging) return;
       joyDragging = false;
       controls.enabled = true;
-      try {
-        renderer.domElement.releasePointerCapture(ev.pointerId);
-      } catch {
-        // ignore
-      }
-      // Short click on thumb cap acts as tactile SW button -> toggle Pen UP / DOWN
+      try { renderer.domElement.releasePointerCapture(ev.pointerId); } catch {}
+      const heldMs = performance.now() - joyDownTimeMs;
       if (joyMovedDist < 6) {
         joystick.setTilt(0, 0, true);
-        stateRef.current.onPenToggle?.();
+        if (heldMs >= 600) {
+          stateRef.current.onJoyModeChange(stateRef.current.joyMode === 'JOG' ? 'MENU' : 'JOG');
+        } else if (stateRef.current.joyMode === 'MENU') {
+          executeMenuAction();
+        } else {
+          stateRef.current.onPenToggle?.();
+        }
       }
       requestRender();
     };
@@ -786,7 +817,6 @@ export function Plotter3DCanvas({
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', onPointerUp);
 
-    // ResizeObserver for seamless responsive viewport fit
     const resize = () => {
       if (disposed || !host) return;
       const w = Math.max(1, host.clientWidth);
@@ -800,9 +830,7 @@ export function Plotter3DCanvas({
     ro.observe(host);
     resize();
 
-    if (!isSoftwareGl) {
-      renderer.compile(scene, camera);
-    }
+    if (!isSoftwareGl) renderer.compile(scene, camera);
     requestRender();
 
     return () => {
@@ -827,6 +855,8 @@ export function Plotter3DCanvas({
       breadboardWires.dispose();
       joystick.dispose();
       keypad.dispose();
+      tactileButtons.dispose();
+      overlays.dispose();
       tftDisplay.dispose();
       deskGeo.dispose();
       deskMat.dispose();
@@ -835,22 +865,21 @@ export function Plotter3DCanvas({
       (contactShadow.material as THREE.Material).dispose();
       roomEnv.dispose();
       renderer.dispose();
-      if (renderer.domElement.parentNode === host) {
-        host.removeChild(renderer.domElement);
-      }
+      if (renderer.domElement.parentNode === host) host.removeChild(renderer.domElement);
     };
   }, []);
 
-  // Re-render on demand whenever snapshot, strokes, theme, or layer flags change
   useEffect(() => {
     requestRenderRef.current?.();
-  }, [snap, strokes, backlash, plannedStrokes, isDark, showTravel, showBacklash, showPlanned, showGrid, showCallouts]);
+  }, [snap, strokes, backlash, plannedStrokes, isDark, showTravel, showBacklash, showPlanned, showGrid, showCalQr, showElecFlow, showDataFlow, showCallouts, tftPage, joyMode, menuCursor, jogStepMm]);
 
   useEffect(() => {
-    if (keypadPulse?.key) {
-      pulseKeyRef.current?.(keypadPulse.key);
-    }
+    if (keypadPulse?.key) pulseKeyRef.current?.(keypadPulse.key);
   }, [keypadPulse]);
+
+  useEffect(() => {
+    if (pulseSeq > 0) dataOrbRef.current?.(lastWireDir ?? 'RX');
+  }, [pulseSeq, lastWireDir]);
 
   const usedSlots = 32 - snap.freeSlots;
 
@@ -869,79 +898,32 @@ export function Plotter3DCanvas({
         <div className="twin-hud-top">
           <div className="twin-hud-group" role="group" aria-label="Camera presets">
             {(Object.keys(CAMERA_PRESETS) as CameraPresetKey[]).map((key) => (
-              <button
-                key={key}
-                type="button"
-                className={`twin-chip${activePreset === key ? ' active' : ''}`}
-                onClick={() => selectPreset(key)}
-              >
+              <button key={key} type="button" className={`twin-chip${activePreset === key ? ' active' : ''}`} onClick={() => selectPreset(key)}>
                 {CAMERA_PRESETS[key].label}
               </button>
             ))}
-            <button
-              type="button"
-              className="twin-chip"
-              onClick={() => selectPreset('threeQuarter')}
-            >
-              Reset
-            </button>
           </div>
 
           <div className="twin-hud-group" role="group" aria-label="Overlay toggles">
-            <button
-              type="button"
-              className={`twin-chip${showTravel ? ' active' : ''}`}
-              onClick={() => setShowTravel((v) => !v)}
-            >
-              Travel
-            </button>
-            <button
-              type="button"
-              className={`twin-chip${showBacklash ? ' active' : ''}`}
-              onClick={() => setShowBacklash((v) => !v)}
-            >
-              Backlash
-            </button>
-            <button
-              type="button"
-              className={`twin-chip${showPlanned ? ' active' : ''}`}
-              onClick={() => setShowPlanned((v) => !v)}
-            >
-              Planned
-            </button>
-            <button
-              type="button"
-              className={`twin-chip${showGrid ? ' active' : ''}`}
-              onClick={() => setShowGrid((v) => !v)}
-            >
-              Grid
-            </button>
-            <button
-              type="button"
-              className={`twin-chip${showCallouts ? ' active' : ''}`}
-              onClick={() => setShowCallouts((v) => !v)}
-            >
-              Callouts
-            </button>
-            <button
-              type="button"
-              className="twin-chip"
-              onClick={onClear}
-            >
-              Clear Paper
-            </button>
+            <button type="button" className={`twin-chip${showElecFlow ? ' active' : ''}`} onClick={() => setShowElecFlow((v) => !v)}>Elec Flow</button>
+            <button type="button" className={`twin-chip${showDataFlow ? ' active' : ''}`} onClick={() => setShowDataFlow((v) => !v)}>Data Flow</button>
+            <button type="button" className={`twin-chip${showCalQr ? ' active' : ''}`} onClick={() => setShowCalQr((v) => !v)}>CAL QRs</button>
+            <button type="button" className={`twin-chip${showTravel ? ' active' : ''}`} onClick={() => setShowTravel((v) => !v)}>Travel</button>
+            <button type="button" className={`twin-chip${showBacklash ? ' active' : ''}`} onClick={() => setShowBacklash((v) => !v)}>Backlash</button>
+            <button type="button" className={`twin-chip${showPlanned ? ' active' : ''}`} onClick={() => setShowPlanned((v) => !v)}>Planned</button>
+            <button type="button" className={`twin-chip${showGrid ? ' active' : ''}`} onClick={() => setShowGrid((v) => !v)}>Grid</button>
+            <button type="button" className={`twin-chip${showCallouts ? ' active' : ''}`} onClick={() => setShowCallouts((v) => !v)}>Callouts</button>
+            <button type="button" className="twin-chip" onClick={onClear}>Clear Paper</button>
           </div>
         </div>
 
         {(hoverInfo || showCallouts) && (
           <div className="twin-hover-callout" role="status" aria-live="polite">
-            <div className="callout-title">
-              {hoverInfo ? hoverInfo.title : 'Live Hardware Summary'}
-            </div>
+            <div className="callout-title">{hoverInfo ? hoverInfo.title : 'Live Hardware Summary'}</div>
             <div>
               {hoverInfo
                 ? hoverInfo.detail
-                : `X:${snap.xMm.toFixed(1)} Y:${snap.yMm.toFixed(1)} Z:${snap.zMm.toFixed(1)} mm · Coils ${snap.coilMask.toString(2).padStart(3, '0')} · ${snap.stateName}`}
+                : `Cmd (${snap.xMm.toFixed(1)}, ${snap.yMm.toFixed(1)}) Phys (${snap.physicalXMm.toFixed(1)}, ${snap.physicalYMm.toFixed(1)}) Z:${snap.zMm.toFixed(1)} · ${snap.stateName}`}
             </div>
           </div>
         )}
@@ -950,46 +932,24 @@ export function Plotter3DCanvas({
       <div className="twin-bottom-dock">
         <div className="twin-status-row">
           <div className="twin-meta-inline">
-            <span>
-              X <strong>{snap.xMm.toFixed(2)}</strong>
-            </span>
+            <span>X <strong>{snap.xMm.toFixed(2)}</strong></span>
             <span className="twin-meta-sep">·</span>
-            <span>
-              Y <strong>{snap.yMm.toFixed(2)}</strong>
-            </span>
+            <span>Y <strong>{snap.yMm.toFixed(2)}</strong></span>
             <span className="twin-meta-sep">·</span>
-            <span>
-              Z <strong>{snap.zMm.toFixed(2)}</strong> mm
-            </span>
+            <span>Z <strong>{snap.zMm.toFixed(2)}</strong> mm</span>
             <span className="twin-meta-sep">·</span>
-            <span>
-              State <strong>{snap.stateName}</strong>
-            </span>
+            <span>Phys <strong>({snap.physicalXMm.toFixed(1)}, {snap.physicalYMm.toFixed(1)})</strong></span>
             <span className="twin-meta-sep">·</span>
-            <span>
-              {snap.penDown ? 'PEN DOWN' : 'PEN UP'}
-              {snap.dryRun ? ' (DRY)' : ''}
-            </span>
+            <span>State <strong>{snap.stateName}</strong></span>
             <span className="twin-meta-sep">·</span>
-            <span>
-              Coils X:{snap.coilMask & 1 ? 'ON' : 'OFF'} Y:{snap.coilMask & 2 ? 'ON' : 'OFF'} Z:{snap.coilMask & 4 ? 'ON' : 'OFF'}
-            </span>
+            <span>{snap.penDown ? 'PEN DOWN' : 'PEN UP'}{snap.dryRun ? ' (DRY)' : ''}</span>
             <span className="twin-meta-sep">·</span>
-            <span>
-              BL X:{snap.backlashCountX} Y:{snap.backlashCountY}
-            </span>
+            <span>Coils X:{snap.coilMask & 1 ? 'ON' : 'OFF'} Y:{snap.coilMask & 2 ? 'ON' : 'OFF'} Z:{snap.coilMask & 4 ? 'ON' : 'OFF'}</span>
             <span className="twin-meta-sep">·</span>
-            <span>
-              BUF {usedSlots}/32
-            </span>
+            <span>BUF {usedSlots}/32</span>
           </div>
 
-          <button
-            type="button"
-            className="btn"
-            style={{ padding: '3px 8px', fontSize: 11 }}
-            onClick={() => setControlsOpen((o) => !o)}
-          >
+          <button type="button" className="btn" style={{ padding: '3px 8px', fontSize: 11 }} onClick={() => setControlsOpen((o) => !o)}>
             {controlsOpen ? 'Hide Hint' : 'Controls'}
           </button>
         </div>
@@ -998,7 +958,7 @@ export function Plotter3DCanvas({
 
         {controlsOpen && (
           <div className="twin-dock-hint">
-            Orbit/Zoom/Pan canvas · Drag <strong>HW-504 joystick</strong> to jog X/Y (click cap for Pen toggle) · Click <strong>4x4 keypad</strong> keys directly (A/B/C/D, 1/4, 2 Home, * Zero, 0 Clear, # E-STOP).
+            Use <strong>CAL QRs</strong> view for handheld phone camera calibration · Toggle <strong>Elec Flow</strong> / <strong>Data Flow</strong> overlays · Future HW: Drag <strong>HW-504</strong> (long-press SW or click blue <strong>MODE</strong> pod for JOG/MENU), click <strong>ST7735</strong> to page, click 4 tactile buttons or 4x4 keypad.
           </div>
         )}
       </div>

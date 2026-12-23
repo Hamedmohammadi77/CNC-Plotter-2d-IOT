@@ -32,7 +32,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 
     if git diff --name-only "$RANGE" | grep -q '^api/'; then
       echo ""
-      echo "[BLOCKED] This push modifies frozen 'api/' wire contract files."
+      echo "[BLOCKED] This push modifies shared 'api/' (PROTOCOL_VERSION = 2) wire contract files."
       echo "  -> Coordinate with both @Hamedmohammadi77 and @amir-hossein-khodaei first."
       echo "  -> Intentional override: ALLOW_API_EDIT=1 git push"
       echo ""

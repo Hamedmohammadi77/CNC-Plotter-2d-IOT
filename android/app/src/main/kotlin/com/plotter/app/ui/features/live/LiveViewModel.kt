@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.plotter.app.ui.components.ToolheadPos
 import com.plotter.app.ui.features.studio.StudioCompiler
 import com.plotter.app.ui.features.studio.StudioDraftHolder
+import com.plotter.app.ui.theme.DeveloperPreferences
 import com.plotter.engine.VectorDocument
 import com.plotter.protocol.ConfigPayload
 import com.plotter.protocol.JogFlags
@@ -33,13 +34,16 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 @Immutable
 data class LiveState(
     val connected: Boolean = false,
+    val developerMode: Boolean = false,
     val systemState: SystemState = SystemState.IDLE,
     val bedMaxXMm: Float = 100f,
     val bedMaxYMm: Float = 100f,
+    val stepsPerMmX: Float = 65.19f,
     val jogStepSize: Int = 65,
     val jogDelayUs: Int = 1000,
     val bypassSoftLimits: Boolean = false,
@@ -72,6 +76,7 @@ sealed interface LiveAction {
 class LiveViewModel(
     private val session: PlotterSessionManager,
     private val draftHolder: StudioDraftHolder,
+    private val developerPreferences: DeveloperPreferences,
     private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
     private val _state = MutableStateFlow(LiveState())
@@ -80,37 +85,32 @@ class LiveViewModel(
     val toolhead: StateFlow<ToolheadPos> = session.state
         .map { s ->
             val t = s.telemetry
-            ToolheadPos(
-                xMm = (t?.currentX ?: 0) / 100f,
-                yMm = (t?.currentY ?: 0) / 100f,
-                zMm = (t?.currentZ ?: ProtocolContract.DEFAULT_Z_UP_POS) / 100f,
-                penDown = ((t?.statusFlags ?: 0) and StatusFlags.PEN_DOWN) != 0
-            )
-        }
-        .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ToolheadPos())
+            ToolheadPos((t?.currentX ?: 0) / 100f, (t?.currentY ?: 0) / 100f, (t?.currentZ ?: ProtocolContract.DEFAULT_Z_UP_POS) / 100f, ((t?.statusFlags ?: 0) and StatusFlags.PEN_DOWN) != 0)
+        }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ToolheadPos())
 
     val inkStrokes: StateFlow<List<LiveStroke>> = session.inkStrokes
-
     private var activeConfig: ConfigPayload = ConfigPayload.default()
     private var overlayJob: Job? = null
 
     init {
-        ensureOverlayCompiled(debounceMs = 0L)
+        ensureOverlayCompiled(0L)
+        viewModelScope.launch {
+            developerPreferences.developerModeFlow.collect { dev ->
+                _state.update { it.copy(developerMode = dev, bypassSoftLimits = if (dev) it.bypassSoftLimits else false) }
+            }
+        }
         viewModelScope.launch {
             session.state.collect { s ->
                 s.configReport?.config?.let { cfg ->
-                    if (cfg != activeConfig) {
-                        activeConfig = cfg
-                        ensureOverlayCompiled(debounceMs = 150L)
-                    }
+                    if (cfg != activeConfig) { activeConfig = cfg; ensureOverlayCompiled(150L) }
                 }
                 _state.update {
                     it.copy(
                         connected = s.connectionStatus == ConnectionStatus.Connected,
                         systemState = s.telemetry?.state ?: SystemState.IDLE,
                         bedMaxXMm = activeConfig.maxTravelX / 100f,
-                        bedMaxYMm = activeConfig.maxTravelY / 100f
+                        bedMaxYMm = activeConfig.maxTravelY / 100f,
+                        stepsPerMmX = (activeConfig.stepsPerMmXX100 / 100f).coerceAtLeast(1f)
                     )
                 }
             }
@@ -123,11 +123,7 @@ class LiveViewModel(
                 }
             }
         }
-        viewModelScope.launch {
-            session.streamState.collect { phase ->
-                _state.update { it.copy(streamPhase = phase) }
-            }
-        }
+        viewModelScope.launch { session.streamState.collect { phase -> _state.update { it.copy(streamPhase = phase) } } }
     }
 
     fun onAction(action: LiveAction) {
@@ -135,20 +131,13 @@ class LiveViewModel(
             is LiveAction.Jog -> {
                 val s = _state.value
                 viewModelScope.launch {
-                    val ack = session.sendJog(
-                        JogPayload(
-                            stepDelta = s.jogStepSize * action.dir,
-                            stepDelayUs = s.jogDelayUs,
-                            axis = action.axis,
-                            flags = if (s.bypassSoftLimits) JogFlags.BYPASS_LIMITS else 0
-                        )
-                    )
+                    val ack = session.sendJog(JogPayload(s.jogStepSize * action.dir, s.jogDelayUs, action.axis, if (s.developerMode && s.bypassSoftLimits) JogFlags.BYPASS_LIMITS else 0))
                     _state.update { it.copy(banner = ack?.let { a -> "JOG ${action.axis.name}: ${a.errorCode.name}" } ?: "Not connected") }
                 }
             }
             is LiveAction.SetJogStepSize -> _state.update { it.copy(jogStepSize = action.steps) }
             is LiveAction.SetJogDelayUs -> _state.update { it.copy(jogDelayUs = action.delayUs.coerceIn(ProtocolContract.MIN_STEP_DELAY_US, 4000)) }
-            is LiveAction.SetBypassLimits -> _state.update { it.copy(bypassSoftLimits = action.enabled) }
+            is LiveAction.SetBypassLimits -> _state.update { it.copy(bypassSoftLimits = action.enabled && it.developerMode) }
             is LiveAction.SetShowPlanned -> _state.update { it.copy(showPlanned = action.enabled) }
             is LiveAction.SetShowTravel -> _state.update { it.copy(showTravel = action.enabled) }
             LiveAction.PenUp -> sendSys(SystemAction.PEN_UP, 0, "Pen UP")
@@ -159,37 +148,24 @@ class LiveViewModel(
             is LiveAction.PlayJingle -> sendSys(SystemAction.PLAY_JINGLE, action.id, "Jingle #${action.id}")
             LiveAction.Pause -> sendSys(SystemAction.PAUSE, 0, "Pause")
             LiveAction.Resume -> sendSys(SystemAction.RESUME, 0, "Resume")
-            LiveAction.Abort -> viewModelScope.launch {
-                session.abortPausedJob()
-                _state.update { it.copy(banner = "Job aborted") }
-            }
-            LiveAction.ClearInk -> {
-                session.clearInk()
-                _state.update { it.copy(banner = "Live ink cleared") }
-            }
+            LiveAction.Abort -> viewModelScope.launch { session.abortPausedJob(); _state.update { it.copy(banner = "Job aborted") } }
+            LiveAction.ClearInk -> { session.clearInk(); _state.update { it.copy(banner = "Live ink cleared") } }
         }
     }
 
     private fun ensureOverlayCompiled(debounceMs: Long) {
-        val cfg = activeConfig
-        val initialDraft = draftHolder.draft.value
-        val cachedNow = draftHolder.compiled.value
+        val cfg = activeConfig; val initialDraft = draftHolder.draft.value; val cachedNow = draftHolder.compiled.value
         if (cachedNow != null && cachedNow.draft == initialDraft && cachedNow.config == cfg) {
-            _state.update { it.copy(plannedDocument = cachedNow.result.job.document) }
-            return
+            _state.update { it.copy(plannedDocument = cachedNow.result.job.document) }; return
         }
         overlayJob?.cancel()
         overlayJob = viewModelScope.launch {
             if (debounceMs > 0L) delay(debounceMs)
-            val d = draftHolder.draft.value
-            val cachedAfter = draftHolder.compiled.value
+            val d = draftHolder.draft.value; val cachedAfter = draftHolder.compiled.value
             if (cachedAfter != null && cachedAfter.draft == d && cachedAfter.config == cfg) {
-                _state.update { it.copy(plannedDocument = cachedAfter.result.job.document) }
-                return@launch
+                _state.update { it.copy(plannedDocument = cachedAfter.result.job.document) }; return@launch
             }
-            val result = withContext(computeDispatcher) {
-                StudioCompiler.compile(d, cfg)
-            }
+            val result = withContext(computeDispatcher) { StudioCompiler.compile(d, cfg) }
             draftHolder.publishCompiled(d, cfg, result)
             _state.update { it.copy(plannedDocument = result.job.document) }
         }

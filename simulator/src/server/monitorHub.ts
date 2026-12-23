@@ -5,6 +5,12 @@ import type { BacklashMarker, StrokeRecord, WireLogEntry } from '../machine/type
 import type { VirtualEsp32Machine } from '../machine/virtualEsp32.ts';
 import type { MonitorCommand, MonitorSnapshot } from '../web/types.ts';
 
+export function isAllowedMonitorOrigin(origin: string | undefined, vulnerableMode: boolean): boolean {
+  if (vulnerableMode) return true;
+  if (!origin) return false;
+  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin.trim());
+}
+
 export class MonitorHub {
   private wss: WebSocketServer;
   private clients = new Set<WebSocket>();
@@ -16,6 +22,7 @@ export class MonitorHub {
   private lastQr = '';
   private qrDataUrl = '';
   private speed: 1 | 10 | 200 = 1;
+  cswshVulnerable = false;
   private onCommand: (cmd: MonitorCommand) => void;
   private getHostChoices: () => string[];
 
@@ -27,7 +34,14 @@ export class MonitorHub {
   ) {
     this.getHostChoices = getHostChoices;
     this.onCommand = onCommand;
-    this.wss = new WebSocketServer({ host: '127.0.0.1', port });
+    this.wss = new WebSocketServer({
+      host: '127.0.0.1',
+      port,
+      verifyClient: (info, done) => {
+        const ok = isAllowedMonitorOrigin(info.origin, this.cswshVulnerable);
+        done(ok, ok ? undefined : 403, ok ? undefined : 'Forbidden Origin');
+      }
+    });
     this.wss.on('connection', async (ws) => {
       this.clients.add(ws);
       ws.on('close', () => this.clients.delete(ws));
@@ -99,10 +113,11 @@ export class MonitorHub {
     const stage = (() => {
       if (telem.errorCode !== 0 && telem.state === 5) return 'FAULT';
       if (telem.state === 6) return 'ESTOP';
+      if (telem.state === 7) return 'CALIBRATING';
       if (telem.state === 3) return 'PAUSED';
       if (telem.state === 2) return 'STREAMING';
       if (!m.isClientConnected) return m.motion.lastAckSeq > 0 ? 'COMPLETE' : 'DISCONNECTED';
-      if (m.authRequired && !m.auth.isAuthorized) return 'AUTH';
+      if (m.authRequired && !m.auth.isAuthorized) return m.isPaired ? 'AUTH' : 'PAIRING';
       if (m.configSent) return 'READY';
       return 'CONNECTED';
     })();
@@ -118,9 +133,10 @@ export class MonitorHub {
       bootIdHex: `0x${m.bootId.toString(16).toUpperCase()}`,
       connected: m.isClientConnected,
       authRequired: m.authRequired,
+      paired: m.isPaired,
       authorized: m.auth.isAuthorized,
       configSent: m.configSent,
-      secretHex: m.settings.secretHex,
+      secretHex: m.activeSecretHex,
       qrPayload: qr,
       qrDataUrl: this.qrDataUrl,
       stage,
@@ -130,6 +146,8 @@ export class MonitorHub {
       xMm: telem.currentX / 100,
       yMm: telem.currentY / 100,
       zMm: telem.currentZ / 100,
+      physicalXMm: m.mechanics.physicalXMm,
+      physicalYMm: m.mechanics.physicalYMm,
       bedMaxXMm: m.mechanics.config.maxTravelX / 100,
       bedMaxYMm: m.mechanics.config.maxTravelY / 100,
       freeSlots: telem.freeSlots,
@@ -144,8 +162,12 @@ export class MonitorHub {
       backlashCountX: m.mechanics.backlashInjectionsX,
       backlashCountY: m.mechanics.backlashInjectionsY,
       fsFreeBytes: m.storage.freeBytes,
-      files: m.storage.entries(),
-      lastChiptune: m.motion.chiptunes[m.motion.chiptunes.length - 1] ?? null
+      files: m.storage.entries(true),
+      lastChiptune: m.motion.chiptunes[m.motion.chiptunes.length - 1] ?? null,
+      debugTelem: m.latestDebugTelemetry(),
+      debugStreamOn: m.debugTelemEnabled,
+      calFaults: { ...m.mechanics.calFaults },
+      cswshVulnerable: this.cswshVulnerable
     };
   }
 

@@ -1,4 +1,4 @@
-> **Canonical Contract Notice (SUPERSEDED):** Historical draft only. Use [`api/PROTOCOL_SPEC.md`](../PROTOCOL_SPEC.md) and [`api/include/plotter_protocol.h`](../include/plotter_protocol.h) (frozen v1.1).
+> **Canonical Contract Notice (SUPERSEDED):** Historical draft only. Use [`api/PROTOCOL_SPEC.md`](../PROTOCOL_SPEC.md) and [`api/include/plotter_protocol.h`](../include/plotter_protocol.h) (PROTOCOL_VERSION = 2).
 
 // ============================================================================
 // 01_WIRE_PROTOCOL.proto

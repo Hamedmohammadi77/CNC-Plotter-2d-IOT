@@ -159,6 +159,14 @@ export function encodeDownstream(msg: DownstreamMessage): Uint8Array {
       writeCString(p, 35, PROTO.PASSWORD_BYTES, msg.payload.password);
       return encodeFrame(PROTO.MAGIC_DOWN, MsgType.WIFI_CONFIG, p);
     }
+    case 'pair_request': {
+      const p = new Uint8Array(4);
+      const dv = new DataView(p.buffer);
+      dv.setUint8(0, msg.payload.protocolVersion);
+      dv.setUint8(1, msg.payload.flags);
+      dv.setUint16(2, msg.payload.reserved, true);
+      return encodeFrame(PROTO.MAGIC_DOWN, MsgType.PAIR_REQUEST, p);
+    }
   }
 }
 
@@ -189,7 +197,7 @@ export function encodeUpstream(msg: UpstreamMessage): Uint8Array {
       return encodeFrame(PROTO.MAGIC_UP, MsgType.CMD_ACK, p);
     }
     case 'config_report': {
-      const p = new Uint8Array(48);
+      const p = new Uint8Array(52);
       const dv = new DataView(p.buffer);
       dv.setUint8(0, msg.payload.protocolVersion);
       dv.setUint8(1, msg.payload.ringBufferCapacity);
@@ -197,6 +205,7 @@ export function encodeUpstream(msg: UpstreamMessage): Uint8Array {
       dv.setUint32(4, msg.payload.fwVersion >>> 0, true);
       dv.setUint32(8, msg.payload.bootId >>> 0, true);
       writeConfig(dv, 12, msg.payload.config);
+      dv.setUint8(48, msg.payload.reportFlags & 0xff);
       return encodeFrame(PROTO.MAGIC_UP, MsgType.CONFIG_REPORT, p);
     }
     case 'pong': {
@@ -225,6 +234,31 @@ export function encodeUpstream(msg: UpstreamMessage): Uint8Array {
       dv.setUint8(13, msg.payload.authMode);
       dv.setUint16(14, msg.payload.reserved, true);
       return encodeFrame(PROTO.MAGIC_UP, MsgType.AUTH_CHALLENGE, p);
+    }
+    case 'debug_telem': {
+      const p = new Uint8Array(16);
+      const dv = new DataView(p.buffer);
+      dv.setUint32(0, msg.payload.freeHeap >>> 0, true);
+      dv.setUint16(4, msg.payload.maxStepJitterUs, true);
+      dv.setInt16(6, msg.payload.chipTempX10C, true);
+      dv.setUint8(8, msg.payload.coilPhaseXy & 0xff);
+      dv.setUint8(9, msg.payload.coilPhaseZ & 0x0f);
+      dv.setUint8(10, msg.payload.queueHighWater & 0xff);
+      dv.setInt8(11, msg.payload.rssiDbm);
+      dv.setUint8(12, msg.payload.buttonMask & 0xff);
+      dv.setUint8(13, msg.payload.debugFlags & 0xff);
+      dv.setUint16(14, msg.payload.calStepSeq, true);
+      return encodeFrame(PROTO.MAGIC_UP, MsgType.DEBUG_TELEM, p);
+    }
+    case 'pair_result': {
+      const p = new Uint8Array(24);
+      const dv = new DataView(p.buffer);
+      dv.setUint8(0, msg.payload.status);
+      dv.setUint8(1, msg.payload.protocolVersion);
+      dv.setUint16(2, msg.payload.reserved, true);
+      dv.setUint32(4, msg.payload.sessionTtlS >>> 0, true);
+      p.set(msg.payload.ownerSecret.subarray(0, PROTO.AUTH_SECRET_SIZE), 8);
+      return encodeFrame(PROTO.MAGIC_UP, MsgType.PAIR_RESULT, p);
     }
   }
 }
@@ -315,6 +349,158 @@ export function decodeDownstreamFrame(
           }
         }
       };
+    case MsgType.PAIR_REQUEST:
+      if (b.length !== 4) return { ok: false, error: ErrorCode.INVALID_FRAME };
+      return {
+        ok: true,
+        msg: {
+          kind: 'pair_request',
+          payload: {
+            protocolVersion: dv.getUint8(0),
+            flags: dv.getUint8(1),
+            reserved: dv.getUint16(2, true)
+          }
+        }
+      };
+    default:
+      return { ok: false, unsupported: true, error: ErrorCode.UNSUPPORTED_MSG };
+  }
+}
+
+export function decodeUpstreamFrame(
+  frame: PlotterFrame
+): { ok: true; msg: UpstreamMessage } | { ok: false; unsupported?: true; error: number } {
+  const b = frame.payload;
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  switch (frame.msgType) {
+    case MsgType.TELEMETRY:
+      if (b.length !== 16) return { ok: false, error: ErrorCode.INVALID_FRAME };
+      return {
+        ok: true,
+        msg: {
+          kind: 'telemetry',
+          payload: {
+            lastAckSeq: dv.getUint32(0, true),
+            currentX: dv.getInt16(4, true),
+            currentY: dv.getInt16(6, true),
+            currentZ: dv.getInt16(8, true),
+            freeSlots: dv.getUint8(10),
+            state: dv.getUint8(11),
+            errorCode: dv.getUint8(12),
+            statusFlags: dv.getUint8(13),
+            activeDelayUs: dv.getUint16(14, true)
+          }
+        }
+      };
+    case MsgType.CMD_ACK:
+      if (b.length !== 8) return { ok: false, error: ErrorCode.INVALID_FRAME };
+      return {
+        ok: true,
+        msg: {
+          kind: 'cmd_ack',
+          payload: {
+            refSeqId: dv.getUint32(0, true),
+            ackedMsgType: dv.getUint8(4),
+            errorCode: dv.getUint8(5),
+            freeSlots: dv.getUint8(6),
+            state: dv.getUint8(7)
+          }
+        }
+      };
+    case MsgType.CONFIG_REPORT:
+      if (b.length !== 52) return { ok: false, error: ErrorCode.INVALID_FRAME };
+      return {
+        ok: true,
+        msg: {
+          kind: 'config_report',
+          payload: {
+            protocolVersion: dv.getUint8(0),
+            ringBufferCapacity: dv.getUint8(1),
+            featureFlags: dv.getUint16(2, true),
+            fwVersion: dv.getUint32(4, true),
+            bootId: dv.getUint32(8, true),
+            config: readConfig(dv, 12),
+            reportFlags: dv.getUint8(48)
+          }
+        }
+      };
+    case MsgType.PONG:
+      if (b.length !== 20) return { ok: false, error: ErrorCode.INVALID_FRAME };
+      return {
+        ok: true,
+        msg: {
+          kind: 'pong',
+          payload: {
+            pingId: dv.getUint32(0, true),
+            clientTimeMs: dv.getBigUint64(4, true),
+            serverUptimeMs: dv.getBigUint64(12, true)
+          }
+        }
+      };
+    case MsgType.AUTH_RESULT:
+      if (b.length !== 8) return { ok: false, error: ErrorCode.INVALID_FRAME };
+      return {
+        ok: true,
+        msg: {
+          kind: 'auth_result',
+          payload: {
+            status: dv.getUint8(0),
+            protocolVersion: dv.getUint8(1),
+            reserved: dv.getUint16(2, true),
+            sessionTtlS: dv.getUint32(4, true)
+          }
+        }
+      };
+    case MsgType.AUTH_CHALLENGE:
+      if (b.length !== 16) return { ok: false, error: ErrorCode.INVALID_FRAME };
+      return {
+        ok: true,
+        msg: {
+          kind: 'auth_challenge',
+          payload: {
+            serverChallenge: dv.getBigUint64(0, true),
+            sessionTtlS: dv.getUint32(8, true),
+            protocolVersion: dv.getUint8(12),
+            authMode: dv.getUint8(13),
+            reserved: dv.getUint16(14, true)
+          }
+        }
+      };
+    case MsgType.DEBUG_TELEM:
+      if (b.length !== 16) return { ok: false, error: ErrorCode.INVALID_FRAME };
+      return {
+        ok: true,
+        msg: {
+          kind: 'debug_telem',
+          payload: {
+            freeHeap: dv.getUint32(0, true),
+            maxStepJitterUs: dv.getUint16(4, true),
+            chipTempX10C: dv.getInt16(6, true),
+            coilPhaseXy: dv.getUint8(8),
+            coilPhaseZ: dv.getUint8(9) & 0x0f,
+            queueHighWater: dv.getUint8(10),
+            rssiDbm: dv.getInt8(11),
+            buttonMask: dv.getUint8(12),
+            debugFlags: dv.getUint8(13),
+            calStepSeq: dv.getUint16(14, true)
+          }
+        }
+      };
+    case MsgType.PAIR_RESULT:
+      if (b.length !== 24) return { ok: false, error: ErrorCode.INVALID_FRAME };
+      return {
+        ok: true,
+        msg: {
+          kind: 'pair_result',
+          payload: {
+            status: dv.getUint8(0),
+            protocolVersion: dv.getUint8(1),
+            reserved: dv.getUint16(2, true),
+            sessionTtlS: dv.getUint32(4, true),
+            ownerSecret: b.slice(8, 24)
+          }
+        }
+      };
     default:
       return { ok: false, unsupported: true, error: ErrorCode.UNSUPPORTED_MSG };
   }
@@ -331,6 +517,7 @@ export function summarizeDownstream(msg: DownstreamMessage): string {
     case 'ping': return `PING #${msg.payload.pingId}`;
     case 'auth_handshake': return `AUTH_HANDSHAKE nonce=0x${msg.payload.clientNonce.toString(16)}`;
     case 'wifi_config': return `WIFI_CONFIG mode=${msg.payload.wifiMode} ssid=${msg.payload.ssid}`;
+    case 'pair_request': return `PAIR_REQUEST v${msg.payload.protocolVersion}`;
   }
 }
 
@@ -344,9 +531,11 @@ export function summarizeUpstream(msg: UpstreamMessage): string {
       const a = msg.payload;
       return `ACK 0x${a.ackedMsgType.toString(16)} ${ERROR_NAMES[a.errorCode] ?? a.errorCode}`;
     }
-    case 'config_report': return `CFG_REPORT boot=0x${msg.payload.bootId.toString(16)}`;
+    case 'config_report': return `CFG_REPORT v${msg.payload.protocolVersion} boot=0x${msg.payload.bootId.toString(16)}`;
     case 'pong': return `PONG #${msg.payload.pingId}`;
     case 'auth_result': return `AUTH_RESULT status=${msg.payload.status}`;
-    case 'auth_challenge': return `AUTH_CHALLENGE mode=${msg.payload.authMode}`;
+    case 'auth_challenge': return `AUTH_CHALLENGE v${msg.payload.protocolVersion} mode=${msg.payload.authMode}`;
+    case 'debug_telem': return `DBG heap=${msg.payload.freeHeap} jitter=${msg.payload.maxStepJitterUs}us q=${msg.payload.queueHighWater}`;
+    case 'pair_result': return `PAIR_RESULT status=${msg.payload.status}`;
   }
 }

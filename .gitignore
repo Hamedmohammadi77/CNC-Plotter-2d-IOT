@@ -36,3 +36,4 @@ simulator/.vite/
 CNC-Plotter-2d-IOT_context.txt
 test-artifacts-main/*
 !test-artifacts-main/verify-all.ps1
+!test-artifacts-main/full-e2e-proof.ps1

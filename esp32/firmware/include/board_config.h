@@ -8,7 +8,7 @@ constexpr uint32_t FIRMWARE_VERSION_CODE = 0x00020000U;
 constexpr const char* DEVICE_MDNS_HOSTNAME = "cnc-plotter";
 constexpr const char* SOFTAP_SSID_PREFIX = "ESP32-Plotter-";
 #ifndef PLOTTER_SOFTAP_PASSWORD
-#define PLOTTER_SOFTAP_PASSWORD ""
+#define PLOTTER_SOFTAP_PASSWORD "Plotter2026"
 #endif
 
 constexpr const char* SOFTAP_DEFAULT_PASSWORD = PLOTTER_SOFTAP_PASSWORD;
@@ -23,7 +23,7 @@ constexpr uint8_t CORE_REALTIME_MOTION = 1U;
 #endif
 
 #ifndef PLOTTER_ENABLE_AUTH
-#define PLOTTER_ENABLE_AUTH 0
+#define PLOTTER_ENABLE_AUTH 1
 #endif
 
 #ifndef PLOTTER_ENABLE_TFT_HUD
@@ -36,6 +36,14 @@ constexpr uint8_t CORE_REALTIME_MOTION = 1U;
 
 #ifndef PLOTTER_ENABLE_CHIPTUNE
 #define PLOTTER_ENABLE_CHIPTUNE 1
+#endif
+
+#ifndef PLOTTER_ENABLE_STATUS_LED
+#define PLOTTER_ENABLE_STATUS_LED 1
+#endif
+
+#ifndef PLOTTER_STATUS_RGB_PIN
+#define PLOTTER_STATUS_RGB_PIN 38
 #endif
 
 #if BOARD_PINOUT_V1_PROTOTYPE
@@ -58,6 +66,6 @@ constexpr uint8_t TFT_PIN_CS = 14;
 constexpr uint8_t TFT_PIN_DC = 21;
 constexpr uint8_t TFT_PIN_RST = 47;
 constexpr uint8_t KEYPAD_ADC_PIN = 1;
-constexpr uint8_t STATUS_RGB_PIN = 38;
+constexpr uint8_t STATUS_RGB_PIN = PLOTTER_STATUS_RGB_PIN;
 
 }

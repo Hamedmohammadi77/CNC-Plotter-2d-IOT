@@ -1,9 +1,13 @@
+import type { CalibrationFaultConfig } from '../machine/mechanics';
+import type { DebugTelemPayload, PltFileMeta } from '../protocol/types';
+
 export interface StoredPltEntry {
   name: string;
   size: number;
   packets: number;
   bounds_x: number;
   bounds_y: number;
+  meta?: PltFileMeta | null;
 }
 
 export interface StrokeRecord {
@@ -46,6 +50,7 @@ export interface MonitorSnapshot {
   bootIdHex: string;
   connected: boolean;
   authRequired: boolean;
+  paired: boolean;
   authorized: boolean;
   configSent: boolean;
   secretHex: string;
@@ -58,6 +63,8 @@ export interface MonitorSnapshot {
   xMm: number;
   yMm: number;
   zMm: number;
+  physicalXMm: number;
+  physicalYMm: number;
   bedMaxXMm: number;
   bedMaxYMm: number;
   freeSlots: number;
@@ -74,6 +81,10 @@ export interface MonitorSnapshot {
   fsFreeBytes: number;
   files: StoredPltEntry[];
   lastChiptune: { id: number; ts: number } | null;
+  debugTelem: DebugTelemPayload;
+  debugStreamOn: boolean;
+  calFaults: CalibrationFaultConfig;
+  cswshVulnerable: boolean;
 }
 
 export type MonitorCommand =
@@ -92,4 +103,10 @@ export type MonitorCommand =
   | { cmd: 'deleteFile'; name: string }
   | { cmd: 'runFile'; name: string }
   | { cmd: 'jogXY'; dxMm: number; dyMm: number }
-  | { cmd: 'penToggle' };
+  | { cmd: 'penToggle' }
+  | { cmd: 'resetPairing' }
+  | { cmd: 'setDebugTelem'; enabled: boolean }
+  | { cmd: 'setCalFaults'; patch: Partial<CalibrationFaultConfig> }
+  | { cmd: 'resetCalFaults' }
+  | { cmd: 'pressButton'; btn: 'ESTOP' | 'PAUSE_RESUME' | 'HOME' | 'PEN_TOGGLE' }
+  | { cmd: 'setCswshVulnerable'; enabled: boolean };

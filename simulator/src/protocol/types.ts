@@ -79,6 +79,12 @@ export interface WifiConfigPayload {
   password: string;
 }
 
+export interface PairRequestPayload {
+  protocolVersion: number;
+  flags: number;
+  reserved: number;
+}
+
 export interface TelemetryPayload {
   lastAckSeq: number;
   currentX: number;
@@ -106,6 +112,7 @@ export interface ConfigReportPayload {
   fwVersion: number;
   bootId: number;
   config: ConfigPayload;
+  reportFlags: number;
 }
 
 export interface PongPayload {
@@ -129,6 +136,27 @@ export interface AuthChallengePayload {
   reserved: number;
 }
 
+export interface DebugTelemPayload {
+  freeHeap: number;
+  maxStepJitterUs: number;
+  chipTempX10C: number;
+  coilPhaseXy: number;
+  coilPhaseZ: number;
+  queueHighWater: number;
+  rssiDbm: number;
+  buttonMask: number;
+  debugFlags: number;
+  calStepSeq: number;
+}
+
+export interface PairResultPayload {
+  status: number;
+  protocolVersion: number;
+  reserved: number;
+  sessionTtlS: number;
+  ownerSecret: Uint8Array;
+}
+
 export type DownstreamMessage =
   | { kind: 'motion'; payload: MotionPayload }
   | { kind: 'arc'; payload: ArcPayload }
@@ -138,7 +166,8 @@ export type DownstreamMessage =
   | { kind: 'config_set'; payload: ConfigPayload }
   | { kind: 'ping'; payload: PingPayload }
   | { kind: 'auth_handshake'; payload: AuthHandshakePayload }
-  | { kind: 'wifi_config'; payload: WifiConfigPayload };
+  | { kind: 'wifi_config'; payload: WifiConfigPayload }
+  | { kind: 'pair_request'; payload: PairRequestPayload };
 
 export type UpstreamMessage =
   | { kind: 'telemetry'; payload: TelemetryPayload }
@@ -146,7 +175,9 @@ export type UpstreamMessage =
   | { kind: 'config_report'; payload: ConfigReportPayload }
   | { kind: 'pong'; payload: PongPayload }
   | { kind: 'auth_result'; payload: AuthResultPayload }
-  | { kind: 'auth_challenge'; payload: AuthChallengePayload };
+  | { kind: 'auth_challenge'; payload: AuthChallengePayload }
+  | { kind: 'debug_telem'; payload: DebugTelemPayload }
+  | { kind: 'pair_result'; payload: PairResultPayload };
 
 export interface PltFileHeader {
   protocolVersion: number;
@@ -160,4 +191,11 @@ export interface PltFileHeader {
 export interface PltFile {
   header: PltFileHeader;
   frames: PlotterFrame[];
+}
+
+export interface PltFileMeta {
+  title?: string;
+  tags?: string[];
+  engine_id?: string;
+  score?: number;
 }

@@ -16,6 +16,11 @@ bool MotionRingBuffer::tryPush(const MotionBlock& block) {
     }
     slots[head & INDEX_MASK] = block;
     writeHead.store(head + 1U, std::memory_order_release);
+    const uint8_t used = static_cast<uint8_t>((head + 1U) - tail);
+    uint8_t prev = peakUsed.load(std::memory_order_relaxed);
+    while (used > prev &&
+           !peakUsed.compare_exchange_weak(prev, used, std::memory_order_relaxed)) {
+    }
     return true;
 }
 
@@ -42,6 +47,10 @@ uint8_t MotionRingBuffer::freeSlotCount() const {
     return (used >= CAPACITY) ? 0U : static_cast<uint8_t>(CAPACITY - used);
 }
 
+uint8_t MotionRingBuffer::highWaterMark() const {
+    return peakUsed.load(std::memory_order_relaxed);
+}
+
 bool MotionRingBuffer::isEmpty() const {
     return writeHead.load(std::memory_order_acquire) == readTail.load(std::memory_order_acquire);
 }
@@ -57,6 +66,7 @@ void MachineState::initialize() {
     currentStepsY.store(0, std::memory_order_relaxed);
     currentStepsZ.store(initialZSteps, std::memory_order_relaxed);
     isAuthenticated.store(PLOTTER_ENABLE_AUTH == 0, std::memory_order_relaxed);
+    isPaired.store(false, std::memory_order_relaxed);
 }
 
 PlotterConfigPayload MachineState::copyConfig() const {
@@ -133,6 +143,14 @@ int16_t MachineState::stepsToFixedMm(PlotterAxis axis, int32_t steps) const {
     return static_cast<int16_t>(rounded);
 }
 
+void MachineState::recordStepJitterUs(uint32_t jitterUs) {
+    const uint16_t clamped = (jitterUs > 65535U) ? 65535U : static_cast<uint16_t>(jitterUs);
+    uint16_t prev = maxStepJitterUs.load(std::memory_order_relaxed);
+    while (clamped > prev &&
+           !maxStepJitterUs.compare_exchange_weak(prev, clamped, std::memory_order_relaxed)) {
+    }
+}
+
 PlotterTelemetryPayload MachineState::buildTelemetrySnapshot(uint8_t coilMask) const {
     const PlotterConfigPayload cfg = copyConfig();
     const int16_t xMm = stepsToFixedMm(PLOTTER_AXIS_X, currentStepsX.load(std::memory_order_relaxed));
@@ -167,7 +185,37 @@ PlotterConfigReportPayload MachineState::buildConfigReport(uint16_t featureFlags
     report.fw_version = FIRMWARE_VERSION_CODE;
     report.boot_id = bootId;
     report.config = copyConfig();
+    uint8_t rflags = 0U;
+    if (isPaired.load(std::memory_order_acquire)) rflags |= PLOTTER_RFLAG_PAIRED;
+    if (systemState.load(std::memory_order_acquire) == PLOTTER_STATE_CALIBRATING) rflags |= PLOTTER_RFLAG_CALIBRATING;
+    report.report_flags = rflags;
     return report;
+}
+
+PlotterDebugTelemPayload MachineState::buildDebugTelemetry(
+    uint32_t freeHeap,
+    int16_t chipTempX10C,
+    int8_t rssiDbm,
+    uint8_t coilPhaseX,
+    uint8_t coilPhaseY,
+    uint8_t coilPhaseZ
+) {
+    PlotterDebugTelemPayload dbg{};
+    dbg.free_heap = freeHeap;
+    dbg.max_step_jitter_us = maxStepJitterUs.exchange(0U, std::memory_order_relaxed);
+    dbg.chip_temp_x10_c = chipTempX10C;
+    dbg.coil_phase_xy = plotter_pack_coil_xy(coilPhaseX, coilPhaseY);
+    dbg.coil_phase_z = coilPhaseZ & 0x0FU;
+    dbg.queue_high_water = motionQueue.highWaterMark();
+    dbg.rssi_dbm = rssiDbm;
+    dbg.button_mask = buttonMask.load(std::memory_order_relaxed);
+    uint8_t dflags = 0U;
+    if (isPaired.load(std::memory_order_acquire)) dflags |= PLOTTER_DFLAG_PAIRED;
+    if (calActive.load(std::memory_order_acquire)) dflags |= PLOTTER_DFLAG_CAL_ACTIVE;
+    if (calStepReady.load(std::memory_order_acquire)) dflags |= PLOTTER_DFLAG_CAL_STEP_READY;
+    dbg.debug_flags = dflags;
+    dbg.cal_step_seq = calStepSeq.load(std::memory_order_acquire);
+    return dbg;
 }
 
 bool MachineState::requestQueueFlushAndWait(uint32_t timeoutMs) {
@@ -254,8 +302,14 @@ bool MachineState::takePendingImmediateTask(ImmediateMotionTask& outTask, uint8_
 
 void MachineState::zeroAxes(uint8_t axisMask) {
     const uint8_t effectiveMask = (axisMask == 0U) ? PLOTTER_ZERO_ALL : axisMask;
-    if ((effectiveMask & PLOTTER_ZERO_X) != 0U) currentStepsX.store(0, std::memory_order_relaxed);
-    if ((effectiveMask & PLOTTER_ZERO_Y) != 0U) currentStepsY.store(0, std::memory_order_relaxed);
+    if ((effectiveMask & PLOTTER_ZERO_X) != 0U) {
+        currentStepsX.store(0, std::memory_order_relaxed);
+        resetDirX.store(true, std::memory_order_release);
+    }
+    if ((effectiveMask & PLOTTER_ZERO_Y) != 0U) {
+        currentStepsY.store(0, std::memory_order_relaxed);
+        resetDirY.store(true, std::memory_order_release);
+    }
     if ((effectiveMask & PLOTTER_ZERO_Z) != 0U) currentStepsZ.store(0, std::memory_order_relaxed);
     if ((effectiveMask & PLOTTER_ZERO_XY) == PLOTTER_ZERO_XY) {
         isZeroed.store(true, std::memory_order_relaxed);

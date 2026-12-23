@@ -5,41 +5,33 @@
 <h1 align="center">CNC-Plotter-2d-IOT</h1>
 
 <p align="center">
-  Offline-first 3-axis IoT CNC pen plotter (ESP32-S3, 4-module Kotlin/Compose Android app, and interactive 3D Windows simulator) speaking frozen binary protocol <code>v1.1</code>.
+  Offline-first 3-axis IoT CNC pen plotter (ESP32-S3, 4-module Kotlin/Compose Android app, and 5-page interactive 3D simulator) speaking binary <code>PROTOCOL_VERSION = 2</code> with automatic TOFU + HMAC-SHA256 pairing.
 </p>
 
 ## Architecture
 
 | Directory | Owner | Summary |
 |---|---|---|
-| `api/` | Shared (**Frozen v1.1**) | `PROTOCOL_SPEC.md` & `plotter_protocol.h` (15 LE msg types, CRC-8/SMBUS, HMAC-SHA256, `.plt`, `PLT1` QR) |
-| `android/` | Mobile (`@amir-hossein-khodaei`) | `:core-protocol`, `:core-engine`, `:core-transport`, `:app` (Atelier v3 Light/Dark `C1`, Haze glass, zero Hilt/KSP/cloud) |
-| `simulator/` | Sim (`@amir-hossein-khodaei`) | Dual-port Node/TS v1.1 ESP32-S3 server (`:8080`/`:8081`) + React/Three.js 3D plotter twin (`:5173`) |
-| `esp32/` | Firmware (`@Hamedmohammadi77`) | ESP32-S3 firmware (`28BYJ-48` + `ULN2003`, rotary Z pivot arm, `1.8"` ST7735 TFT) |
-| `brand/` | Shared | Master SVG logo, animated plotter loader, and single-stroke PCB/paper silkscreen mark |
-| `test-artifacts-main/` | Verification | Tracked `verify-all.ps1` end-to-end verifier (generated logs/screenshots stay gitignored) |
+| `api/` | Shared (`v2`) | `PROTOCOL_SPEC.md` & `plotter_protocol.h` (18 LE msg types, CRC-8/SMBUS, TOFU + HMAC-SHA256, `MSG_DEBUG_TELEM`, `CAL_*`, `.meta` sidecar) |
+| `esp32/` | Firmware | Headless `esp32-s3-core` (`ESP32-S3-N16R8` + 3x `28BYJ-48` + 3x `ULN2003` + `GPIO 38` RGB LED) & `esp32-s3-full` reference |
+| `android/` | Mobile | `:core-protocol`, `:core-engine` (`AlgorithmRanker`, `IrSearchEngine`, `CameraCalibrationMath`, `CircuitSolverEngine`, `<=1080px`), `:core-transport` (TOFU, Keystore, disk-queue resume), `:app` (`Developer Mode` drawer toggle, `CameraX` `CAL|` wizard, `TakePicture`) |
+| `simulator/` | Sim + Labs | Dual-port Node/TS `v2` server (`:8080`/`:8081` hardened) + 5-page showcase (`3D Twin`, `Pipeline Story`, `Security Lab`, `IR Lab`, `Circuits Lab`) |
+| `docs/` | Shared | `HARDWARE_REALITY_VS_FUTURE.md`, `SECURITY_THREAT_MODEL_AND_FUTURE.md`, `LECTURE_DEMO_PLAYBOOK.md`, `PARALLEL_DEV_GUIDE.md` |
+| `test-artifacts-main/` | Verification | Tracked `verify-all.ps1` end-to-end verifier (v2 TOFU + API + Sim + Android Release) |
 
 ## Quick Start
 
-### Android App (`v1.0.0`)
-Download `cnc-plotter-android-v1.0.0-debug.apk` from **Releases**, or build from source:
+### Android App
 ```powershell
 cd android
-.\gradlew.bat testDebugUnitTest assembleDebug
+.\gradlew.bat testDebugUnitTest assembleDebug assembleRelease
 ```
 
-### Windows 3D Simulator
+### Windows 3D Simulator & 5-Page Showcase
 ```powershell
 simulator\start.bat
 ```
-Open `http://localhost:5173` (interactive 3D twin w/ draggable HW-504 joystick, clickable 4x4 keypad, isolated ST7735 display module, Dark/Light `C1`).
-
-### Endpoints
-| Target | Host | Port |
-|---|---|---|
-| Real ESP32-S3 SoftAP | `192.168.4.1` | `8080` |
-| Phone via Windows Hotspot | `192.168.137.1` | `8080` |
-| Android Emulator | `10.0.2.2` | `8080` |
+Open `http://localhost:5173`.
 
 ## Verify All
 ```powershell

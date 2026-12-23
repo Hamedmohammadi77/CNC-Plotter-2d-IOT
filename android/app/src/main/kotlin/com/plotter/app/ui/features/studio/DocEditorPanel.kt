@@ -80,7 +80,16 @@ private val QuickSnippets: List<Pair<String, String>> = listOf(
     "<svg> C" to "\n${CircuitTemplates.SVG_CAPACITOR}\n",
     "<svg> L" to "\n${CircuitTemplates.SVG_INDUCTOR}\n",
     "<svg> OpAmp" to "\n${CircuitTemplates.SVG_OPAMP}\n",
-    "<svg> GND" to "\n${CircuitTemplates.SVG_GND}\n"
+    "<svg> GND" to "\n${CircuitTemplates.SVG_GND}\n",
+    "<svg> D" to "\n${CircuitTemplates.SVG_DIODE}\n",
+    "<svg> LED" to "\n${CircuitTemplates.SVG_LED}\n",
+    "<svg> ZD" to "\n${CircuitTemplates.SVG_ZENER}\n",
+    "<svg> BJT" to "\n${CircuitTemplates.SVG_BJT}\n",
+    "<svg> MOS" to "\n${CircuitTemplates.SVG_MOSFET}\n",
+    "<svg> DC" to "\n${CircuitTemplates.SVG_DC_SOURCE}\n",
+    "<svg> AC" to "\n${CircuitTemplates.SVG_AC_SOURCE}\n",
+    "<svg> SW" to "\n${CircuitTemplates.SVG_SWITCH}\n",
+    "<svg> POT" to "\n${CircuitTemplates.SVG_POTENTIOMETER}\n"
 )
 
 @OptIn(ExperimentalLayoutApi::class)

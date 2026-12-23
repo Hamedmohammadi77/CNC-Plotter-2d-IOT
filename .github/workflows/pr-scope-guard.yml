@@ -25,7 +25,7 @@ jobs:
           HAS_AND=$(echo "$CHANGED" | grep -c '^android/' || true)
 
           if [ "$HAS_API" -gt 0 ]; then
-            echo "::warning::Frozen api/ contract modified ($HAS_API file(s)) -- confirm both @Hamedmohammadi77 and @amir-hossein-khodaei approve."
+            echo "::warning::Shared api/ contract (v2) modified ($HAS_API file(s)) -- confirm both @Hamedmohammadi77 and @amir-hossein-khodaei approve."
           fi
           if [ "$HAS_ESP" -gt 0 ] && [ "$HAS_AND" -gt 0 ]; then
             echo "::warning::PR modifies both esp32/ and android/ -- consider splitting into separate PRs to avoid merge conflicts."

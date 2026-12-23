@@ -1,5 +1,5 @@
 export const PROTO = {
-  VERSION: 1,
+  VERSION: 2,
   MAGIC_DOWN: 0xaa55,
   MAGIC_UP: 0xbb55,
   HEADER_SIZE: 4,
@@ -11,8 +11,13 @@ export const PROTO = {
   MIN_STEP_DELAY_US: 700,
   KEEPALIVE_MS: 1000,
   COMM_TIMEOUT_MS: 3000,
+  DEBUG_TELEM_INTERVAL_MS: 200,
   DEFAULT_PORT: 8080,
   WS_CLOSE_BUSY: 4001,
+  AUTH_SECRET_SIZE: 16,
+  AUTH_NONCE_WINDOW: 64,
+  AUTH_MAX_FAIL_STREAK: 5,
+  FILE_META_MAX_BYTES: 1024,
   COORD_UNCHANGED: -32768,
   Z_USE_DEFAULT: 32767,
   DEFAULT_STEPS_PER_MM_X100: 6519,
@@ -43,12 +48,15 @@ export const MsgType = {
   PING: 0x07,
   AUTH_HANDSHAKE: 0x08,
   WIFI_CONFIG: 0x09,
+  PAIR_REQUEST: 0x0a,
   TELEMETRY: 0x81,
   CMD_ACK: 0x82,
   CONFIG_REPORT: 0x83,
   PONG: 0x84,
   AUTH_RESULT: 0x85,
-  AUTH_CHALLENGE: 0x86
+  AUTH_CHALLENGE: 0x86,
+  DEBUG_TELEM: 0x87,
+  PAIR_RESULT: 0x88
 } as const;
 
 export const MotionCmd = {
@@ -72,7 +80,22 @@ export const SystemAction = {
   REQUEST_TELEMETRY: 0x0a,
   BEGIN_JOB: 0x0b,
   PEN_UP: 0x0c,
-  PEN_DOWN: 0x0d
+  PEN_DOWN: 0x0d,
+  RESET_PAIRING: 0x0e,
+  SET_DEBUG_TELEM: 0x0f,
+  CAL_BEGIN: 0x10,
+  CAL_ABORT: 0x11,
+  CAL_STEP_DONE: 0x12
+} as const;
+
+export const CalProbeMode = {
+  POS_X: 0,
+  NEG_X: 1,
+  POS_Y: 2,
+  NEG_Y: 3,
+  BACKLASH_X: 4,
+  BACKLASH_Y: 5,
+  MANUAL: 6
 } as const;
 
 export const PlotterAxis = { X: 0, Y: 1, Z: 2 } as const;
@@ -84,7 +107,8 @@ export const SystemState = {
   HOLD_PAUSED: 3,
   HOMING: 4,
   ERROR: 5,
-  ESTOP_LATCH: 6
+  ESTOP_LATCH: 6,
+  CALIBRATING: 7
 } as const;
 
 export const STATE_NAMES: Record<number, string> = {
@@ -94,7 +118,8 @@ export const STATE_NAMES: Record<number, string> = {
   3: 'HOLD_PAUSED',
   4: 'HOMING',
   5: 'ERROR',
-  6: 'ESTOP_LATCH'
+  6: 'ESTOP_LATCH',
+  7: 'CALIBRATING'
 };
 
 export const ErrorCode = {
@@ -109,7 +134,10 @@ export const ErrorCode = {
   COMM_TIMEOUT: 8,
   THERMAL_SHUTDOWN: 9,
   MOTOR_STALL: 10,
-  CLIENT_BUSY: 11
+  CLIENT_BUSY: 11,
+  VERSION_MISMATCH: 12,
+  RATE_LIMITED: 13,
+  UNPAIRED: 14
 } as const;
 
 export const ERROR_NAMES: Record<number, string> = {
@@ -124,12 +152,30 @@ export const ERROR_NAMES: Record<number, string> = {
   8: 'COMM_TIMEOUT',
   9: 'THERMAL_SHUTDOWN',
   10: 'MOTOR_STALL',
-  11: 'CLIENT_BUSY'
+  11: 'CLIENT_BUSY',
+  12: 'VERSION_MISMATCH',
+  13: 'RATE_LIMITED',
+  14: 'UNPAIRED'
 };
 
 export const BacklashMode = { DISABLED: 0, FIRMWARE: 1 } as const;
-export const AuthMode = { NONE: 0, HMAC_SHA256: 1 } as const;
-export const AuthStatus = { OK: 0, INVALID_SIG: 1, EXPIRED: 2, REPLAYED_NONCE: 3 } as const;
+export const AuthMode = { NONE: 0, HMAC_SHA256: 1, TOFU_UNPAIRED: 2 } as const;
+export const AuthStatus = {
+  OK: 0,
+  INVALID_SIG: 1,
+  EXPIRED: 2,
+  REPLAYED_NONCE: 3,
+  RATE_LIMITED: 4,
+  VERSION_MISMATCH: 5,
+  UNPAIRED: 6
+} as const;
+export const PairStatus = {
+  OK: 0,
+  ALREADY_PAIRED: 1,
+  VERSION_MISMATCH: 2,
+  DISABLED: 3,
+  RATE_LIMITED: 4
+} as const;
 export const WifiMode = { AUTO_FALLBACK: 0, AP_ONLY: 1, STA_ONLY: 2, AP_STA: 3 } as const;
 
 export const MotionFlags = { Z_FIRST: 1, END_CONTOUR: 2, END_JOB: 4 } as const;
@@ -147,6 +193,15 @@ export const StatusFlags = {
   OFFLINE_JOB: 64,
   DRY_RUN: 128
 } as const;
+export const ReportFlags = { PAIRED: 1, CALIBRATING: 2 } as const;
+export const DebugFlags = { PAIRED: 1, CAL_ACTIVE: 2, CAL_STEP_READY: 4 } as const;
+export const ButtonMask = {
+  ESTOP: 1,
+  PAUSE_RESUME: 2,
+  HOME: 4,
+  PEN_TOGGLE: 8,
+  JOY_SW: 16
+} as const;
 export const FeatureFlags = {
   AUTH_REQUIRED: 1,
   TFT_HUD: 2,
@@ -155,5 +210,9 @@ export const FeatureFlags = {
   BI_ARC: 16,
   CHIPTUNE: 32,
   FW_BACKLASH: 64,
-  WIFI_PROV: 128
+  WIFI_PROV: 128,
+  TOFU_PAIRING: 256,
+  DEBUG_TELEM: 512,
+  CAL_PROBE: 1024,
+  STATUS_LED: 2048
 } as const;
