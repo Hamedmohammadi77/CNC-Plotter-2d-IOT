@@ -335,20 +335,39 @@ bool AuthSession::computeExpectedHmac(
     std::memcpy(message, &challenge, sizeof(challenge));
     std::memcpy(message + sizeof(challenge), &clientNonce, sizeof(clientNonce));
 
+    uint8_t ipad[64]{};
+    uint8_t opad[64]{};
+    for (size_t i = 0U; i < 64U; ++i) {
+        const uint8_t kb = (i < PLOTTER_AUTH_SECRET_SIZE) ? secret[i] : 0U;
+        ipad[i] = static_cast<uint8_t>(kb ^ 0x36U);
+        opad[i] = static_cast<uint8_t>(kb ^ 0x5CU);
+    }
+
     mbedtls_md_context_t context;
     mbedtls_md_init(&context);
     const mbedtls_md_info_t* sha256Info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
     if (sha256Info == nullptr) {
+        secureZero(ipad, sizeof(ipad));
+        secureZero(opad, sizeof(opad));
         mbedtls_md_free(&context);
         return false;
     }
 
+    uint8_t innerDigest[32]{};
     const bool ok =
-        (mbedtls_md_setup(&context, sha256Info, 1) == 0) &&
-        (mbedtls_md_hmac_starts(&context, secret, PLOTTER_AUTH_SECRET_SIZE) == 0) &&
-        (mbedtls_md_hmac_update(&context, message, sizeof(message)) == 0) &&
-        (mbedtls_md_hmac_finish(&context, outMac) == 0);
+        (mbedtls_md_setup(&context, sha256Info, 0) == 0) &&
+        (mbedtls_md_starts(&context) == 0) &&
+        (mbedtls_md_update(&context, ipad, sizeof(ipad)) == 0) &&
+        (mbedtls_md_update(&context, message, sizeof(message)) == 0) &&
+        (mbedtls_md_finish(&context, innerDigest) == 0) &&
+        (mbedtls_md_starts(&context) == 0) &&
+        (mbedtls_md_update(&context, opad, sizeof(opad)) == 0) &&
+        (mbedtls_md_update(&context, innerDigest, sizeof(innerDigest)) == 0) &&
+        (mbedtls_md_finish(&context, outMac) == 0);
 
+    secureZero(ipad, sizeof(ipad));
+    secureZero(opad, sizeof(opad));
+    secureZero(innerDigest, sizeof(innerDigest));
     mbedtls_md_free(&context);
     return ok;
 }
